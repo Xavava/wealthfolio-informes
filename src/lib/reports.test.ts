@@ -1,0 +1,272 @@
+import { describe, expect, it } from "vitest";
+import { account, activity, category, fakeHost, holding, thing } from "../test/fakeHost";
+import { mapLimited, readActivities } from "./host";
+import { NO_SETTINGS, groupOf, loadSettings, saveSettings } from "./settings";
+import { readClosings, readFinancialState, readWealth } from "./wealth";
+import { NO_CATEGORY } from "./filters";
+import { readLargeIncomes, readYear, readYears } from "./year";
+
+const NOW = "2026-06-30";
+
+const bank = account("banco", "Cuenta corriente", "CASH");
+const shares = account("valores", "Cartera", "SECURITIES");
+const bills = account("letras", "Letras del Tesoro", "SECURITIES");
+const pension = account("plan", "Plan de pensiones", "SECURITIES");
+const card = account("tarjeta", "Tarjeta", "CREDIT_CARD");
+
+describe("host", () => {
+  it("keeps the order and never goes over the limit", async () => {
+    let running = 0;
+    let most = 0;
+    const result = await mapLimited([5, 1, 3, 2], async (value) => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, value));
+      running -= 1;
+      return value * 10;
+    }, 2);
+    expect(result).toEqual([50, 10, 30, 20]);
+    expect(most).toBe(2);
+  });
+
+  it("reads every page and leaves out what is not posted", async () => {
+    const activities = Array.from({ length: 1000 }, () =>
+      activity("banco", "DEPOSIT", "2026-01-01T10:00:00Z", 1),
+    );
+    activities.push(activity("banco", "DEPOSIT", "2026-01-02T10:00:00Z", 1, { status: "DRAFT" }));
+    const host = fakeHost({ accounts: [bank], activities });
+    expect(await readActivities(host, ["banco"])).toHaveLength(1000);
+  });
+
+  it("reads exactly two full pages", async () => {
+    const activities = Array.from({ length: 1000 }, () =>
+      activity("banco", "DEPOSIT", "2026-01-01T10:00:00Z", 1),
+    );
+    const host = fakeHost({ accounts: [bank], activities });
+    expect(await readActivities(host, ["banco"])).toHaveLength(1000);
+  });
+});
+
+describe("settings", () => {
+  it("guesses the group of each account until the user chooses another", () => {
+    const groups = [bank, shares, bills, pension, card].map((item) => groupOf(item, NO_SETTINGS));
+    expect(groups).toEqual(["Cuentas", "Acciones", "Letras", "Previsión", "Deudas"]);
+    const moved = { ...NO_SETTINGS, groups: { banco: "Previsión" as const } };
+    expect(groupOf(bank, moved)).toBe("Previsión");
+  });
+
+  it("comes back as it was saved", async () => {
+    const stored = new Map<string, string>();
+    const storage = {
+      get: async (key: string) => stored.get(key) ?? null,
+      set: async (key: string, value: string) => void stored.set(key, value),
+    };
+    expect(await loadSettings(storage)).toEqual(NO_SETTINGS);
+    const settings = {
+      groups: { banco: "Previsión" as const },
+      extraordinary: [{ id: "a", day: "2026-01-01", amount: 5 }],
+      columns: ["day" as const, "payee" as const],
+    };
+    await saveSettings(storage, settings);
+    expect(await loadSettings(storage)).toEqual(settings);
+  });
+});
+
+describe("wealth", () => {
+  const host = fakeHost({
+    accounts: [bank, shares, bills, pension, card],
+    activities: [
+      activity("banco", "DEPOSIT", "2025-03-01T10:00:00Z", 5000),
+      activity("banco", "WITHDRAWAL", "2026-02-01T10:00:00Z", 1000),
+      activity("tarjeta", "WITHDRAWAL", "2025-12-20T10:00:00Z", 80),
+      activity("tarjeta", "INTEREST", "2026-01-20T10:00:00Z", 2),
+      activity("tarjeta", "TRANSFER_IN", "2026-01-25T10:00:00Z", 60),
+    ],
+    holdings: {
+      valores: [
+        holding("Acme", 10, 12, { costBasis: { base: 100 } }),
+        holding("Efectivo", 0, 0, { holdingType: "cash", marketValue: { base: 0 } }),
+      ],
+      letras: [
+        holding("Letras", 3, 1000, {
+          lots: [
+            { acquisitionDate: "2026-03-10T00:00:00Z", quantity: 1 },
+            { acquisitionDate: "2025-11-10T00:00:00Z", quantity: 2 },
+          ],
+        }),
+      ],
+      plan: [holding("Fondo", 50, 2, { costBasis: { base: 90 } })],
+    },
+    valuations: {
+      valores: { "2025-12-31": 90 },
+      letras: { "2025-12-31": 2000 },
+      plan: { "2025-12-31": 95 },
+    },
+    things: [
+      thing("Casa", "property", 250000, {
+        purchaseDate: "2010-05-01",
+        purchasePrice: "150000",
+      }),
+      thing("Coche", "vehicle", 9000),
+      thing("Hipoteca", "liability", 40000),
+    ],
+    quotes: {
+      Casa: { "2025-06-30": 240000, "2026-06-30": 250000, "2026-12-31": 260000 },
+      Coche: { "2025-01-01": 10000, "2026-06-01": 9000 },
+      Hipoteca: { "2024-01-01": 50000, "2026-01-15": 40000 },
+    },
+  });
+
+  it("adds up what there was at the end of each year and today", async () => {
+    const wealth = await readWealth(host, NO_SETTINGS, NOW);
+    const [before, now] = await readClosings(host, wealth, 2025);
+    expect(before.day).toBe("2025-12-31");
+    expect(before.groups).toEqual({
+      Inmuebles: 240000,
+      Cuentas: 5000,
+      Acciones: 90,
+      Letras: 2000,
+      Vehículo: 10000,
+      Previsión: 95,
+      "Otros bienes": 0,
+      Deudas: -50080,
+    });
+    expect(now.day).toBe(NOW);
+    expect(now.groups).toEqual({
+      Inmuebles: 250000,
+      Cuentas: 4000,
+      Acciones: 120,
+      Letras: 3000,
+      Vehículo: 9000,
+      Previsión: 100,
+      "Otros bienes": 0,
+      // A card charges its interest: 80 + 2 − 60.
+      Deudas: -40022,
+    });
+    expect(now.total).toBe(now.assets + now.groups.Deudas);
+  });
+
+  it("lists what is behind each figure", async () => {
+    const wealth = await readWealth(host, NO_SETTINGS, NOW);
+    const state = await readFinancialState(host, wealth);
+    expect(state.cash).toEqual([{ name: "Cuenta corriente", value: 4000 }]);
+    expect(state.shares).toEqual([{ name: "Acme", value: 120, quantity: 10, price: 12, cost: 100 }]);
+    expect(state.bills).toEqual([
+      { day: "2025-11-10", quantity: 2, value: 2000 },
+      { day: "2026-03-10", quantity: 1, value: 1000 },
+    ]);
+    expect(state.goods).toEqual([
+      { name: "Casa", day: "2026-06-30", value: 250000, bought: "2010-05-01", price: 150000 },
+      { name: "Coche", day: "2026-06-01", value: 9000, bought: undefined, price: undefined },
+    ]);
+  });
+
+  it("shows an account in the group the user chose", async () => {
+    const settings = { ...NO_SETTINGS, groups: { banco: "Previsión" as const } };
+    const state = await readFinancialState(host, await readWealth(host, settings, NOW));
+    expect(state.cash).toEqual([]);
+    expect(state.pensions.map(({ name }) => name)).toEqual(["Cuenta corriente", "Fondo"]);
+  });
+
+  it("joins a share held in two accounts", async () => {
+    const other = account("otra", "Otra cartera", "SECURITIES");
+    const twice = fakeHost({
+      accounts: [shares, other],
+      holdings: {
+        valores: [holding("Acme", 10, 12, { costBasis: { base: 100 } })],
+        otra: [holding("Acme", 5, 12, { costBasis: { base: 70 } })],
+      },
+    });
+    const state = await readFinancialState(twice, await readWealth(twice, NO_SETTINGS, NOW));
+    expect(state.shares).toEqual([{ name: "Acme", value: 180, quantity: 15, price: 12, cost: 170 }]);
+  });
+
+  it("refuses to add up other currencies or shares without a price", async () => {
+    const dollars = fakeHost({ accounts: [account("usd", "Dólares", "CASH", { currency: "USD" })] });
+    await expect(readWealth(dollars, NO_SETTINGS, NOW)).rejects.toThrow("solo admiten euros");
+    const unpriced = fakeHost({
+      accounts: [shares],
+      holdings: { valores: [holding("Acme", 1, 0, { marketValue: { base: null } })] },
+    });
+    const wealth = await readWealth(unpriced, NO_SETTINGS, NOW);
+    await expect(readClosings(unpriced, wealth, 2026)).rejects.toThrow("Falta la cotización");
+  });
+});
+
+describe("year", () => {
+  const prize = activity("banco", "DEPOSIT", "2026-03-05T10:00:00Z", 20000, {
+    description: "Premio",
+  });
+  const host = fakeHost({
+    accounts: [bank],
+    activities: [
+      prize,
+      activity("banco", "DEPOSIT", "2026-01-31T10:00:00Z", 2000, { description: "Nómina" }),
+      activity("banco", "DEPOSIT", "2026-02-10T10:00:00Z", 5000, { description: "No cuenta" }),
+      activity("banco", "DEPOSIT", "2026-02-11T10:00:00Z", 50),
+    ],
+    categories: [
+      category("food", "Alimentación"),
+      category("market", "Alimentación / Supermercado"),
+      category("home", "Casa"),
+      category("salary", "Nómina"),
+      category("prize", "Premios"),
+    ],
+    spending: [
+      { day: "2026-01-31", categoryId: "salary", amount: 2000, income: true },
+      { day: "2026-03-05", categoryId: "prize", amount: 20000, income: true },
+      { day: "2026-01-10", categoryId: "market", amount: 300 },
+      { day: "2026-02-10", categoryId: "food", amount: 100 },
+      { day: "2026-02-11", categoryId: "gone", amount: 40 },
+      { day: "2025-02-10", categoryId: "market", amount: 200 },
+      { day: "2025-03-10", categoryId: "home", amount: 60 },
+      { day: "2025-09-10", categoryId: "home", amount: 900 },
+      { day: "2025-01-31", categoryId: "salary", amount: 1900, income: true },
+    ],
+  });
+  const settings = {
+    ...NO_SETTINGS,
+    extraordinary: [{ id: prize.id, day: "2026-03-05", amount: 20000 }],
+  };
+
+  it("compares the current year with the same days of the last one", async () => {
+    const summary = await readYear(host, settings, 2026, NOW);
+    expect(summary).toMatchObject({
+      from: "2026-01-01",
+      to: NOW,
+      income: 2000,
+      outflow: 440,
+      previousIncome: 1900,
+      previousOutflow: 260,
+    });
+    expect(summary.months[0]).toEqual({ income: 2000, outflow: 300 });
+    expect(summary.months[2]).toEqual({ income: 0, outflow: 0 });
+    expect(
+      summary.categories.map(({ name, total, previous }) => ({ name, total, previous })),
+    ).toEqual([
+      { name: "Alimentación", total: 400, previous: 200 },
+      { name: NO_CATEGORY, total: 40, previous: 0 },
+      { name: "Casa", total: 0, previous: 60 },
+    ]);
+    expect(summary.sources).toEqual([
+      { name: "Premios", amount: 20000 },
+      { name: "Nómina", amount: 2000 },
+    ]);
+  });
+
+  it("compares a finished year with all of the one before", async () => {
+    const summary = await readYear(host, settings, 2025, NOW);
+    expect(summary).toMatchObject({ to: "2025-12-31", income: 1900, outflow: 1160 });
+  });
+
+  it("sets the extraordinary incomes of each year apart", async () => {
+    expect(await readYears(host, settings, 2023, NOW)).toEqual([
+      { year: 2025, income: 1900, outflow: 1160, extraordinary: 0 },
+      { year: 2026, income: 2000, outflow: 440, extraordinary: 20000 },
+    ]);
+  });
+
+  it("offers only the large incomes the report counts", async () => {
+    const incomes = await readLargeIncomes(host, 2026, NOW);
+    expect(incomes.map(({ description }) => description)).toEqual(["Premio", "Nómina"]);
+  });
+});

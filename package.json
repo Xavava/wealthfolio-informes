@@ -1,0 +1,52 @@
+{
+  "name": "wealthfolio-informes-addon",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Guarda en PDF tu estado financiero, el resumen del año, la evolución y extractos de movimientos",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/addon.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@10.33.4",
+  "scripts": {
+    "build": "vite build",
+    "clean": "node scripts/clean.mjs",
+    "package": "node scripts/package.mjs",
+    "bundle": "pnpm clean && pnpm build && pnpm package",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1"
+  },
+  "peerDependencies": {
+    "@wealthfolio/addon-sdk": "^3.14.0",
+    "@wealthfolio/ui": "^3.14.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "^5.90.20",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.13",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.0.2",
+    "@wealthfolio/addon-sdk": "^3.14.0",
+    "@wealthfolio/ui": "^3.14.0",
+    "date-fns": "^4.1.0",
+    "lucide-react": "^1.70.0",
+    "prettier": "^3.9.5",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.5",
+    "vitest": "^4.1.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

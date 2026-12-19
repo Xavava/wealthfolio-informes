@@ -1,0 +1,72 @@
+{
+  "id": "informes-pdf",
+  "name": "Informes",
+  "version": "0.1.0",
+  "description": "Guarda en PDF tu estado financiero, el resumen del año, la evolución y extractos de movimientos",
+  "author": "Abel Marin",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.14.0",
+  "minWealthfolioVersion": "3.14.0",
+  "enabled": true,
+  "contributes": {
+    "routes": [{ "id": "informes-pdf" }],
+    "links": {
+      "sidebar": [
+        {
+          "id": "informes-pdf",
+          "route": "informes-pdf",
+          "label": "Informes",
+          "icon": "clipboard-text",
+          "order": 120
+        }
+      ]
+    }
+  },
+  "hostDependencies": {
+    "@wealthfolio/addon-sdk": "^3.14.0",
+    "@wealthfolio/ui": "^3.14.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "permissions": [
+    {
+      "category": "accounts",
+      "functions": ["getAll"],
+      "purpose": "Saber qué cuentas tienes"
+    },
+    {
+      "category": "portfolio",
+      "functions": ["getHoldings", "getHolding", "getHistoricalValuations"],
+      "purpose": "Leer tus inversiones y el saldo de cada cuenta en cada fecha"
+    },
+    {
+      "category": "alternative-assets",
+      "functions": ["getAll"],
+      "purpose": "Leer tus inmuebles, tu vehículo y tus préstamos"
+    },
+    {
+      "category": "quotes",
+      "functions": ["getHistory"],
+      "purpose": "Leer las valoraciones pasadas de inmuebles, vehículo y préstamos"
+    },
+    {
+      "category": "spending",
+      "functions": ["getReport", "getCategories"],
+      "purpose": "Leer los ingresos y gastos de cada año, por meses y categorías"
+    },
+    {
+      "category": "activities",
+      "functions": ["search", "getTransferPair", "searchCashActivities"],
+      "purpose": "Leer los movimientos para los extractos, con su beneficiario y su categoría, y saber qué traspasos son entre tus cuentas"
+    },
+    {
+      "category": "files",
+      "functions": ["openSaveDialog"],
+      "purpose": "Guardar el PDF donde elijas"
+    }
+  ],
+  "network": {
+    "allowedHosts": []
+  },
+  "keywords": ["wealthfolio", "addon", "informes", "pdf", "extractos"]
+}
