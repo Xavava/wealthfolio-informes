@@ -1,6 +1,6 @@
 {
   "name": "wealthfolio-informes-addon",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Guarda en PDF tu estado financiero, el resumen del año, la evolución y extractos de movimientos",
   "license": "MIT",

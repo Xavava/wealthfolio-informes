@@ -4,7 +4,7 @@ import { dayEnd, dayStart, localDay, today, yearOf, type Day } from "./dates";
 /** The only functions of Wealthfolio the reports use: all of them just read. */
 export interface ReportsHost {
   accounts: Pick<HostAPI["accounts"], "getAll">;
-  portfolio: Pick<HostAPI["portfolio"], "getHoldings" | "getHolding" | "getHistoricalValuations">;
+  portfolio: Pick<HostAPI["portfolio"], "getHoldings" | "getHistoricalValuations">;
   alternativeAssets: Pick<HostAPI["alternativeAssets"], "getAll">;
   quotes: Pick<HostAPI["quotes"], "getHistory">;
   spending: Pick<HostAPI["spending"], "getReport" | "getCategories" | "searchCashActivities">;

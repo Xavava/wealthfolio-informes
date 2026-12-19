@@ -28,12 +28,26 @@ const WEALTH = hex("#5b6472");
 const AVAILABLE: Record<AssetGroup, string> = {
   Inmuebles: "Hay que venderlos",
   Cuentas: "Inmediata",
-  Acciones: "Se pueden vender en bolsa",
+  Acciones: "En bolsa",
   Letras: "Al vencimiento",
   Vehículo: "Hay que venderlo",
   Previsión: "Restringida",
   "Otros bienes": "Hay que venderlos",
 };
+
+/** When each group can be used, also counting the days the user has written down. */
+function available(group: AssetGroup, { now, locked, bills }: FinancialState): string {
+  if (group === "Acciones" && locked.length > 0) {
+    const value = sum(locked.map((part) => part.value));
+    return now.groups.Acciones - value < 0.005
+      ? "Bloqueadas por ahora"
+      : `En bolsa, salvo ${euros(value)} bloqueados`;
+  }
+  if (group === "Letras" && bills[0]?.day) {
+    return `Al vencimiento, la próxima el ${shortDate(bills[0].day)}`;
+  }
+  return AVAILABLE[group];
+}
 
 export const footerFor = (now: Day): string => `Datos de Wealthfolio a ${shortDate(now)}`;
 
@@ -92,7 +106,7 @@ export async function financialStatePdf(state: FinancialState): Promise<Uint8Arr
     rows: [
       ...groups.map((group) => [
         group,
-        AVAILABLE[group],
+        available(group, state),
         euros(now.groups[group]),
         shareOf(now.groups[group]),
       ]),
@@ -146,15 +160,33 @@ export async function financialStatePdf(state: FinancialState): Promise<Uint8Arr
     });
   }
 
+  if (state.locked.length > 0) {
+    block(sheet, "Acciones que aún no se pueden vender", {
+      columns: [
+        { title: "Valor", width: 62 },
+        { title: "Bloqueadas hasta", width: 38 },
+        { title: "Títulos", width: 28, align: "right" },
+        { title: "Valor actual", width: 40, align: "right" },
+      ],
+      rows: state.locked.map(({ name, day, quantity: count, value }) => [
+        name,
+        shortDate(day!),
+        optional(count, quantity),
+        euros(value),
+      ]),
+      total: ["Total", "", "", euros(sum(state.locked.map(({ value }) => value)))],
+    });
+  }
+
   if (state.bills.length > 0) {
     block(sheet, "Letras del Tesoro", {
       columns: [
-        { title: "Compra", width: 100 },
+        { title: "Vencimiento", width: 100 },
         { title: "Letras", width: 28, align: "right" },
         { title: "Valor", width: 40, align: "right" },
       ],
-      rows: state.bills.map(({ day, quantity: count, value }) => [
-        day ? shortDate(day) : "Sin fecha",
+      rows: state.bills.map(({ name, day, quantity: count, value }) => [
+        day ? shortDate(day) : count == null ? name : "Sin fecha apuntada",
         optional(count, quantity),
         euros(value),
       ]),

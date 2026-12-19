@@ -34,6 +34,9 @@ Los números de tarjeta y de cuenta que vienen en el texto del banco salen tapad
 
 - **Ingresos extraordinarios**: los que marques salen aparte, para que no tapen los habituales ni el
   ahorro de cada mes.
+- **Acciones bloqueadas y vencimiento de las Letras**: cuántas y hasta qué día, para que salgan en el
+  estado financiero. Cuando llega el día se quitan solas, así que al renovar unas Letras hay que
+  apuntar su nuevo vencimiento.
 - **Grupo de cada cuenta**: en qué apartado va cada una (Cuentas, Acciones, Letras o Previsión). Al
   principio lo deduce del tipo de cuenta y de su nombre.
 
@@ -51,6 +54,8 @@ Se guardan en el propio add-on.
 - «Queda en las cuentas» es el ahorro, menos lo llevado a inversiones y más lo que ha vuelto. Es el
   neto del informe de gastos de Wealthfolio. Puede no coincidir con lo que cambia el saldo si hay
   movimientos que ese informe no cuenta, como un abono sin más detalle o un préstamo.
+- Wealthfolio no guarda hasta cuándo están bloqueadas unas acciones ni cuándo vencen las Letras: salen
+  de los Ajustes. Las Letras que no tienen ninguna salen como «Sin fecha apuntada».
 - Las cuentas archivadas no salen, porque Wealthfolio no se las enseña a los add-ons.
 - El saldo de las tarjetas es la suma de sus movimientos.
 - Lo que quedaba por pagar de un préstamo en el pasado se calcula con su cuota y su interés, sin
@@ -62,8 +67,7 @@ Se guardan en el propio add-on.
 Todos son para leer, salvo el de guardar el PDF, que abre siempre la ventana de «Guardar como».
 
 - `accounts.getAll`: saber qué cuentas tienes.
-- `portfolio.getHoldings` y `portfolio.getHolding`: tus acciones, y las fechas de compra de las
-  Letras.
+- `portfolio.getHoldings`: tus acciones, tus Letras y tus productos de previsión.
 - `portfolio.getHistoricalValuations`: el saldo de cada cuenta en una fecha.
 - `alternative-assets.getAll` y `quotes.getHistory`: inmuebles, vehículo y préstamos, con sus
   valoraciones pasadas.

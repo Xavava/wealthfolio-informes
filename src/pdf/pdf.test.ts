@@ -53,11 +53,22 @@ describe("reports", () => {
       lastYear: snapshot("2025-12-31", 0),
       cash: [{ name: "Cuenta", value: 1000 }],
       shares: [],
+      locked: [],
       bills: [],
       pensions: [],
       goods: [],
     };
     expect(await pages(await financialStatePdf(state))).toBe(1);
+    const waiting = {
+      ...state,
+      shares: [{ name: "Acme", value: 120, quantity: 10, price: 12, cost: 100 }],
+      locked: [{ name: "Acme", day: "2030-04-01", quantity: 4, value: 48 }],
+      bills: [
+        { name: "Letras", day: "2026-09-01", quantity: 2, value: 2000 },
+        { name: "Letras", quantity: 1, value: 1000 },
+      ],
+    };
+    expect(await pages(await financialStatePdf(waiting))).toBe(1);
     const year = {
       year: 2026,
       from: "2026-01-01",

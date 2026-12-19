@@ -27,7 +27,7 @@ import {
   splitCategory,
   type Filters,
 } from "../lib/filters";
-import { euros } from "../lib/format";
+import { euros, parseNumber } from "../lib/format";
 import { COLUMNS, sum, type ColumnId } from "../lib/settings";
 import { KINDS, isInvesting, readStatement, type Kind, type Statement } from "../lib/statement";
 import { statementPdf } from "../pdf/statement";
@@ -74,13 +74,6 @@ function categoryTicks(counts: [string, number][]): Tick[] {
   ]);
 }
 
-/** «1.234,56» and «1234.56» are the same amount. Nothing when it is not one. */
-function parseAmount(text: string): number | undefined {
-  const clean = text.trim().includes(",") ? text.replaceAll(".", "").replace(",", ".") : text;
-  const value = Number(clean);
-  return clean.trim() && Number.isFinite(value) ? Math.abs(value) : undefined;
-}
-
 export function StatementsTab({ api, accounts, settings, onSettings, busy, run, save }: TabProps) {
   const [accountIds, setAccountIds] = useState<ReadonlySet<string>>(new Set());
   const [period, setPeriod] = useState<Period | "custom">("last-month");
@@ -93,7 +86,7 @@ export function StatementsTab({ api, accounts, settings, onSettings, busy, run, 
   const { from, to } = dates;
   const validDates = from !== "" && to !== "" && from <= to;
   const applied = useMemo(
-    () => ({ ...filters, min: parseAmount(amounts.min), max: parseAmount(amounts.max) }),
+    () => ({ ...filters, min: parseNumber(amounts.min), max: parseNumber(amounts.max) }),
     [filters, amounts],
   );
   const moves = useMemo(

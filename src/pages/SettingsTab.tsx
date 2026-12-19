@@ -13,6 +13,7 @@ import { euros, maskNumbers } from "../lib/format";
 import { ACCOUNT_GROUPS, groupOf, isCard, type AccountGroup } from "../lib/settings";
 import { readLargeIncomes, type LargeIncome } from "../lib/year";
 import { Picker, YearPicker } from "./controls";
+import { DatesCard } from "./DatesCard";
 import type { TabProps } from "./InformesPage";
 
 const GROUPS = Object.fromEntries(ACCOUNT_GROUPS.map((group) => [group, group])) as Record<
@@ -20,7 +21,8 @@ const GROUPS = Object.fromEntries(ACCOUNT_GROUPS.map((group) => [group, group]))
   string
 >;
 
-export function SettingsTab({ api, accounts, years, settings, onSettings, busy, run }: TabProps) {
+export function SettingsTab(props: TabProps) {
+  const { api, accounts, years, settings, onSettings, busy, run } = props;
   const [year, setYear] = useState(years[0]);
   const [incomes, setIncomes] = useState<LargeIncome[]>();
 
@@ -144,6 +146,8 @@ export function SettingsTab({ api, accounts, years, settings, onSettings, busy, 
           <p className="text-muted-foreground text-sm">Las tarjetas van siempre en las deudas.</p>
         </CardContent>
       </Card>
+
+      <DatesCard {...props} />
     </div>
   );
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0] - 2026-12-20
+
+- Ajustes: hasta cuándo están bloqueadas unas acciones y cuándo vencen las Letras. Wealthfolio no
+  guarda esas fechas.
+- Estado financiero: las acciones bloqueadas salen en su propia tabla, y ya no dice que se pueden
+  vender todas en bolsa.
+- Estado financiero: las Letras salen por su vencimiento. Antes ponía como compra el día en que se
+  pagaron, que no es el de las Letras que las han ido renovando.
+- Un permiso menos: ya no hace falta `portfolio.getHolding`.
+
 ## [0.2.0] - 2026-12-20
 
 - Resumen anual: los gastos de cada mes también por subcategoría, los ingresos de cada mes por

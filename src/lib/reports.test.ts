@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { account, activity, category, fakeHost, holding, thing } from "../test/fakeHost";
 import { mapLimited, readActivities } from "./host";
 import { NO_SETTINGS, groupOf, loadSettings, saveSettings } from "./settings";
-import { readClosings, readFinancialState, readWealth } from "./wealth";
+import { readClosings, readFinancialState, readUnits, readWealth } from "./wealth";
 import { NO_CATEGORY, NO_SUBCATEGORY } from "./filters";
 import { readLargeIncomes, readYear, readYears } from "./year";
 
@@ -64,10 +64,14 @@ describe("settings", () => {
     const settings = {
       groups: { banco: "Previsión" as const },
       extraordinary: [{ id: "a", day: "2026-01-01", amount: 5 }],
+      releases: [{ asset: "Acme", name: "Acme", quantity: 4, day: "2030-04-01" }],
       columns: ["day" as const, "payee" as const],
     };
     await saveSettings(storage, settings);
     expect(await loadSettings(storage)).toEqual(settings);
+    // Saved by a version that had fewer settings.
+    stored.set("settings", JSON.stringify({ groups: settings.groups }));
+    expect(await loadSettings(storage)).toEqual({ ...NO_SETTINGS, groups: settings.groups });
   });
 });
 
@@ -86,14 +90,7 @@ describe("wealth", () => {
         holding("Acme", 10, 12, { costBasis: { base: 100 } }),
         holding("Efectivo", 0, 0, { holdingType: "cash", marketValue: { base: 0 } }),
       ],
-      letras: [
-        holding("Letras", 3, 1000, {
-          lots: [
-            { acquisitionDate: "2026-03-10T00:00:00Z", quantity: 1 },
-            { acquisitionDate: "2025-11-10T00:00:00Z", quantity: 2 },
-          ],
-        }),
-      ],
+      letras: [holding("Letras", 3, 1000)],
       plan: [holding("Fondo", 50, 2, { costBasis: { base: 90 } })],
     },
     valuations: {
@@ -149,14 +146,75 @@ describe("wealth", () => {
     const wealth = await readWealth(host, NO_SETTINGS, NOW);
     const state = await readFinancialState(host, wealth);
     expect(state.cash).toEqual([{ name: "Cuenta corriente", value: 4000 }]);
-    expect(state.shares).toEqual([{ name: "Acme", value: 120, quantity: 10, price: 12, cost: 100 }]);
-    expect(state.bills).toEqual([
-      { day: "2025-11-10", quantity: 2, value: 2000 },
-      { day: "2026-03-10", quantity: 1, value: 1000 },
+    expect(state.shares).toEqual([
+      { name: "Acme", asset: "Acme", value: 120, quantity: 10, price: 12, cost: 100 },
     ]);
+    expect(state.locked).toEqual([]);
+    expect(state.bills).toEqual([{ name: "Letras", day: undefined, quantity: 3, value: 3000 }]);
     expect(state.goods).toEqual([
       { name: "Casa", day: "2026-06-30", value: 250000, bought: "2010-05-01", price: 150000 },
       { name: "Coche", day: "2026-06-01", value: 9000, bought: undefined, price: undefined },
+    ]);
+  });
+
+  it("splits shares and Letras by the days written down, while they are still to come", async () => {
+    const release = (name: string, quantity: number, day: string) => ({
+      asset: name,
+      name,
+      quantity,
+      day,
+    });
+    const settings = {
+      ...NO_SETTINGS,
+      releases: [
+        release("Acme", 3, "2031-04-01"),
+        release("Acme", 4, "2030-04-01"),
+        release("Letras", 2, "2026-07-01"),
+        // Its day has already come, so nothing is known about what replaced it.
+        release("Letras", 1, NOW),
+        release("Vendida", 5, "2030-04-01"),
+      ],
+    };
+    const state = await readFinancialState(host, await readWealth(host, settings, NOW));
+    expect(state.locked).toEqual([
+      { name: "Acme", day: "2030-04-01", quantity: 4, value: 48 },
+      { name: "Acme", day: "2031-04-01", quantity: 3, value: 36 },
+    ]);
+    expect(state.bills).toEqual([
+      { name: "Letras", day: "2026-07-01", quantity: 2, value: 2000 },
+      { name: "Letras", day: undefined, quantity: 1, value: 1000 },
+    ]);
+  });
+
+  it("never splits more units than there are", async () => {
+    const settings = {
+      ...NO_SETTINGS,
+      releases: ["2026-09-01", "2026-08-01"].map((day) => ({
+        asset: "Letras",
+        name: "Letras",
+        quantity: 2,
+        day,
+      })),
+    };
+    const { bills: parts } = await readFinancialState(host, await readWealth(host, settings, NOW));
+    expect(parts.map(({ day, quantity }) => [day, quantity])).toEqual([
+      ["2026-08-01", 2],
+      ["2026-09-01", 1],
+    ]);
+  });
+
+  it("offers for the dates only shares and Letras, adding up all the accounts", async () => {
+    const other = account("otra", "Otra cartera", "SECURITIES");
+    const twice = fakeHost({
+      accounts: [bank, shares, other, pension],
+      holdings: {
+        valores: [holding("Acme", 10, 12), holding("Efectivo", 5, 1, { holdingType: "cash" })],
+        otra: [holding("Acme", 5, 12)],
+        plan: [holding("Fondo", 50, 2)],
+      },
+    });
+    expect(await readUnits(twice, [bank, shares, other, pension], NO_SETTINGS)).toEqual([
+      { asset: "Acme", name: "Acme", quantity: 15 },
     ]);
   });
 
@@ -177,7 +235,9 @@ describe("wealth", () => {
       },
     });
     const state = await readFinancialState(twice, await readWealth(twice, NO_SETTINGS, NOW));
-    expect(state.shares).toEqual([{ name: "Acme", value: 180, quantity: 15, price: 12, cost: 170 }]);
+    expect(state.shares).toEqual([
+      { name: "Acme", asset: "Acme", value: 180, quantity: 15, price: 12, cost: 170 },
+    ]);
   });
 
   it("refuses to add up other currencies or shares without a price", async () => {

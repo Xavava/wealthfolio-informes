@@ -9,7 +9,15 @@ import {
   type ReportsHost,
 } from "./host";
 import { loanBalance, valueOn, type KnownValue } from "./loans";
-import { groupOf, isCard, isCash, sum, type AccountGroup, type Settings } from "./settings";
+import {
+  groupOf,
+  isCard,
+  isCash,
+  pendingReleases,
+  sum,
+  type AccountGroup,
+  type Settings,
+} from "./settings";
 
 /** In the order they are drawn: each one keeps its colour in every report. */
 export const WEALTH_GROUPS = [
@@ -180,15 +188,17 @@ export async function readClosings(
 export interface Position {
   name: string;
   value: number;
-  /** Cash has no quantity, price or cost. */
+  /** Cash has no asset, quantity, price or cost. */
+  asset?: string;
   quantity?: number;
   price?: number;
   cost?: number;
 }
 
-/** Letras bought together. */
-export interface Bills {
-  /** Unknown when Wealthfolio does not know the purchases. */
+/** Part of an investment, and the day it has to wait for. */
+export interface Part {
+  name: string;
+  /** Unknown when the user has not written it down. */
   day?: Day;
   quantity?: number;
   value: number;
@@ -208,7 +218,9 @@ export interface FinancialState {
   lastYear: Snapshot;
   cash: Position[];
   shares: Position[];
-  bills: Bills[];
+  /** The part of the shares that cannot be sold yet. */
+  locked: Part[];
+  bills: Part[];
   pensions: Position[];
   goods: Good[];
 }
@@ -232,6 +244,54 @@ function merge(positions: Position[]): Position[] {
     );
   }
   return [...byName.values()].sort((a, b) => b.value - a.value);
+}
+
+/** The parts of a position with a day still to come, and what is left without one. */
+function splitByDay(position: Position, settings: Settings, now: Day): Part[] {
+  const { name, asset, quantity, value } = position;
+  if (!quantity) return [{ name, value }];
+  let left = quantity;
+  const part = (units: number, day?: Day) => ({
+    name,
+    day,
+    quantity: units,
+    value: (value * units) / quantity,
+  });
+  const dated = pendingReleases(settings, now).flatMap((release) => {
+    // Some may have been sold since the user wrote it down.
+    const units = release.asset === asset ? Math.min(release.quantity, left) : 0;
+    left -= units;
+    return units > 0 ? part(units, release.day) : [];
+  });
+  return left > 1e-6 ? [...dated, part(left)] : dated;
+}
+
+const byDay = (a: Part, b: Part) => (a.day ?? "9").localeCompare(b.day ?? "9");
+
+/** What can have a day in the settings, with the units there are in all the accounts. */
+export async function readUnits(
+  host: ReportsHost,
+  accounts: Account[],
+  settings: Settings,
+): Promise<{ asset: string; name: string; quantity: number }[]> {
+  const held = await mapLimited(
+    accounts.filter(
+      (account) => !isCash(account) && ["Acciones", "Letras"].includes(groupOf(account, settings)),
+    ),
+    (account) => host.portfolio.getHoldings({ type: "account", accountId: account.id }),
+  );
+  const units = new Map<string, { asset: string; name: string; quantity: number }>();
+  for (const holding of held.flat()) {
+    const quantity = Number(holding.quantity);
+    if (isCashHolding(holding) || !holding.instrument || !(quantity > 0)) continue;
+    const { id } = holding.instrument;
+    units.set(id, {
+      asset: id,
+      name: holdingName(holding),
+      quantity: quantity + (units.get(id)?.quantity ?? 0),
+    });
+  }
+  return [...units.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
 export async function readFinancialState(
@@ -262,6 +322,7 @@ export async function readFinancialState(
             : {
                 name: holdingName(holding),
                 value,
+                asset: holding.instrument?.id,
                 quantity: Number(holding.quantity),
                 price: holding.price == null ? undefined : Number(holding.price),
                 cost:
@@ -273,41 +334,17 @@ export async function readFinancialState(
     return merge(positions.filter(({ value }) => !isNothing(value)));
   };
 
-  const bills: Bills[] = [];
-  for (const account of inGroup("Letras")) {
-    const held = wealth.holdings.get(account.id);
-    if (!held) bills.push({ value: await accountValue(host, wealth, account, now) });
-    for (const holding of held ?? []) {
-      const value = marketValue(holding);
-      const quantity = isCashHolding(holding) ? undefined : Number(holding.quantity);
-      const lots =
-        quantity && holding.instrument
-          ? ((await host.portfolio.getHolding(account.id, holding.instrument.id))?.lots ?? [])
-          : [];
-      // Only when the purchases still held make up the whole position.
-      if (quantity && isNothing(sum(lots.map((lot) => Number(lot.quantity))) - quantity)) {
-        for (const lot of lots) {
-          const part = Number(lot.quantity);
-          bills.push({
-            day: localDay(lot.acquisitionDate),
-            quantity: part,
-            value: (value * part) / quantity,
-          });
-        }
-      } else {
-        bills.push({ quantity, value });
-      }
-    }
-  }
+  const shares = await positionsOf("Acciones");
+  const split = (positions: Position[]) =>
+    positions.flatMap((position) => splitByDay(position, settings, now)).sort(byDay);
 
   return {
     now: current,
     lastYear,
     cash: await positionsOf("Cuentas"),
-    shares: await positionsOf("Acciones"),
-    bills: bills
-      .filter(({ value }) => !isNothing(value))
-      .sort((a, b) => (a.day ?? "").localeCompare(b.day ?? "")),
+    shares,
+    locked: split(shares).filter(({ day }) => day),
+    bills: split(await positionsOf("Letras")),
     pensions: await positionsOf("Previsión"),
     goods: wealth.assets
       .filter(({ group }) => group !== "Deudas")

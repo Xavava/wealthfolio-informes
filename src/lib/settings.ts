@@ -12,6 +12,18 @@ export interface Extraordinary {
   amount: number;
 }
 
+/**
+ * Units of an investment that have to wait until a day: shares that cannot be sold
+ * before it, or Letras that fall due. Wealthfolio keeps neither of those dates.
+ */
+export interface Release {
+  /** The investment's id in Wealthfolio, and its name to show it without asking for it. */
+  asset: string;
+  name: string;
+  quantity: number;
+  day: Day;
+}
+
 /** The columns of a statement, in the order they go. */
 export const COLUMNS = {
   day: "Fecha",
@@ -41,12 +53,14 @@ export interface Settings {
   /** Only the accounts the user moved to another group, by account id. */
   groups: Record<string, AccountGroup>;
   extraordinary: Extraordinary[];
+  releases: Release[];
   columns: ColumnId[];
 }
 
 export const NO_SETTINGS: Settings = {
   groups: {},
   extraordinary: [],
+  releases: [],
   columns: (Object.keys(COLUMNS) as ColumnId[]).filter((column) => !EXTRA.includes(column)),
 };
 
@@ -77,6 +91,12 @@ export function groupOf(account: Account, settings: Settings): AccountGroup | "D
 /** Extraordinary incomes between two days, both included. */
 export const extraordinaryIn = (settings: Settings, from: Day, to: Day): Extraordinary[] =>
   settings.extraordinary.filter(({ day }) => day >= from && day <= to);
+
+/** The ones still to come, soonest first: once the day arrives there is nothing to wait for. */
+export const pendingReleases = (settings: Settings, now: Day): Release[] =>
+  settings.releases
+    .filter(({ day }) => day > now)
+    .sort((a, b) => a.day.localeCompare(b.day) || a.name.localeCompare(b.name, "es"));
 
 export const sum = (values: Iterable<number>): number => {
   let total = 0;

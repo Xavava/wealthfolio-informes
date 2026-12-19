@@ -25,6 +25,13 @@ export function quantity(value: number): string {
   return number(value, decimals);
 }
 
+/** «1.234,56» and «1234.56» are the same amount. Nothing when it is not one. */
+export function parseNumber(text: string): number | undefined {
+  const clean = text.trim().includes(",") ? text.replaceAll(".", "").replace(",", ".") : text;
+  const value = Number(clean);
+  return clean.trim() && Number.isFinite(value) ? Math.abs(value) : undefined;
+}
+
 /**
  * Hides card numbers and Spanish bank accounts in the bank's text, except for the
  * last four digits: a statement may end up printed or sent to someone.

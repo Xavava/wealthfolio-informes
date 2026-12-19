@@ -131,10 +131,8 @@ export function fakeHost(partial: Partial<World>): ReportsHost {
     portfolio: {
       getHoldings: async (scope) => {
         const { accountId } = scope as { accountId: string };
-        return (world.holdings[accountId] ?? []).map((item) => ({ ...item, lots: null }));
+        return world.holdings[accountId] ?? [];
       },
-      getHolding: async (accountId, assetId) =>
-        world.holdings[accountId]?.find(({ instrument }) => instrument?.id === assetId) ?? null,
       getHistoricalValuations: async (scope, from, to) => {
         const { accountId } = scope as { accountId: string };
         const cash = world.activities
