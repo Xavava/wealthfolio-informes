@@ -31,6 +31,15 @@ export function yearBefore(day: Day): Day {
 export const dayStart = (day: Day): string => new Date(`${day}T00:00:00`).toISOString();
 export const dayEnd = (day: Day): string => new Date(`${day}T23:59:59.999`).toISOString();
 
+/** The first and last day of each month of the year of `to`, which may cut the last one short. */
+export function monthsUntil(to: Day): { from: Day; to: Day }[] {
+  const year = yearOf(to);
+  return Array.from({ length: monthIndex(to) + 1 }, (_, month) => {
+    const end = toDay(new Date(year, month + 1, 0));
+    return { from: toDay(new Date(year, month, 1)), to: end < to ? end : to };
+  });
+}
+
 /** 31/12/2026 */
 export const shortDate = (day: Day): string => day.split("-").reverse().join("/");
 

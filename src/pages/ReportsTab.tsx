@@ -87,7 +87,7 @@ export function ReportsTab({ api, years, settings, busy, run, save }: TabProps) 
       />
       <Report
         title="Resumen anual"
-        description="Ingresos, gastos y ahorro de un año, por meses y categorías, comparados con el anterior."
+        description="Ingresos, gastos y ahorro de un año, por meses y subcategorías, y lo que han dado tus inversiones."
         busy={busy === "year"}
         waiting={waiting}
         onSave={() => void summary()}

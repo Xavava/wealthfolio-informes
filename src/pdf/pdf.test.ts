@@ -67,12 +67,56 @@ describe("reports", () => {
       previousIncome: 0,
       previousOutflow: 0,
       extraordinary: [],
-      months: Array.from({ length: 12 }, () => ({ income: 0, outflow: 0 })),
+      months: Array.from({ length: 12 }, () => ({ income: 0, outflow: 0, saved: 0 })),
       categories: [],
       sources: [],
+      investments: {
+        yields: [],
+        trades: [],
+        soldShares: false,
+        put: new Array<number>(12).fill(0),
+        back: new Array<number>(12).fill(0),
+      },
     };
     expect(await pages(await yearPdf(year, NOW))).toBe(2);
     expect(await pages(await evolutionPdf([snapshot(NOW, 0)], []))).toBe(1);
+  });
+});
+
+describe("year report", () => {
+  it("prints the first page upright and the months lying down, as many as it needs", async () => {
+    const twelve = new Array<number>(12).fill(10);
+    const row = (name: string) => ({ name, months: twelve, total: 120 });
+    const full = {
+      year: 2025,
+      from: "2025-01-01",
+      to: "2025-12-31",
+      income: 1200,
+      outflow: 600,
+      previousIncome: 1000,
+      previousOutflow: 500,
+      extraordinary: [{ id: "uno", day: "2025-05-05", amount: 5000 }],
+      months: twelve.map(() => ({ income: 100, outflow: 50, saved: 15 })),
+      categories: Array.from({ length: 10 }, (_, index) => ({
+        ...row(`Categoría ${index}`),
+        previous: 100,
+        parts: ["Una", "Dos", "Tres", "Cuatro"].map(row),
+      })),
+      sources: [row("Nómina")],
+      investments: {
+        yields: [
+          { name: "Acme", kind: "Dividendos" as const, gross: 9, fee: 1, tax: 2, net: 6, previous: 5 },
+        ],
+        trades: [{ name: "Acme", unitsBought: 1, bought: 9, unitsSold: 0, sold: 0 }],
+        soldShares: true,
+        put: twelve,
+        back: new Array<number>(12).fill(0),
+      },
+    };
+    const sizes = (await PDFDocument.load(await yearPdf(full, NOW)))
+      .getPages()
+      .map((page) => Math.round(page.getWidth()));
+    expect(sizes).toEqual([595, 842, 842, 842]);
   });
 });
 

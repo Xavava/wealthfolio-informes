@@ -2,6 +2,7 @@ import type { Account, ActivityDetails, CashActivity } from "@wealthfolio/addon-
 import { addDays, localDay, type Day } from "./dates";
 import { maskNumbers } from "./format";
 import {
+  amountsOf,
   cashEffect,
   mapLimited,
   readAccounts,
@@ -108,11 +109,7 @@ function toMove(
 ): Omit<Move, "balance"> {
   const type = activity.activityType;
   const amount = cashEffect(activity, isCard(account));
-  const net = Math.abs(Number(activity.amount ?? 0));
-  // Commissions and taxes charged on their own go to their column, like the rest.
-  const fee = type === "FEE" ? net : Number(activity.fee ?? 0);
-  const tax = type === "TAX" ? net : Number(activity.tax ?? 0);
-  const gross = type === "BUY" ? net - fee - tax : net + fee + tax;
+  const { fee, tax, gross } = amountsOf(activity);
 
   const asset = activity.assetName || activity.assetSymbol || "";
   const text = activity.description || activity.comment || "";
@@ -147,7 +144,7 @@ function toMove(
     quantity: Number(activity.quantity ?? 0),
     price: Number(activity.unitPrice ?? 0),
     // It only says something when it is not the same as the amount, or there are shares.
-    gross: type !== "FEE" && type !== "TAX" && (asset || fee || tax) ? gross : 0,
+    gross: asset || fee || tax ? gross : 0,
     fee,
     tax,
   };

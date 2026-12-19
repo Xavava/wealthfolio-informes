@@ -1,17 +1,19 @@
-import type { SpendCategory, SpendingReport } from "@wealthfolio/addon-sdk";
+import type { SpendingReport } from "@wealthfolio/addon-sdk";
 import {
   dayEnd,
   dayStart,
   localDay,
   monthIndex,
+  monthsUntil,
   yearBefore,
   yearEnd,
   yearOf,
   yearStart,
   type Day,
 } from "./dates";
-import { NO_CATEGORY } from "./filters";
-import { readAccounts, readActivities, type ReportsHost } from "./host";
+import { NO_CATEGORY, NO_SUBCATEGORY, splitCategory } from "./filters";
+import { mapLimited, readAccounts, readActivities, type ReportsHost } from "./host";
+import { readInvestments, type Investments } from "./investments";
 import { extraordinaryIn, isCash, sum, type Extraordinary, type Settings } from "./settings";
 
 export interface YearSummary {
@@ -24,10 +26,24 @@ export interface YearSummary {
   previousIncome: number;
   previousOutflow: number;
   extraordinary: Extraordinary[];
-  months: { income: number; outflow: number }[];
-  categories: { name: string; months: number[]; total: number; previous: number }[];
+  /** `saved` is the money that left the accounts in Spending without being spent, less what came back. */
+  months: { income: number; outflow: number; saved: number }[];
+  categories: CategoryYear[];
   /** With the extraordinary ones: their category is not known here. */
-  sources: { name: string; amount: number }[];
+  sources: MonthlyAmounts[];
+  investments: Investments;
+}
+
+export interface MonthlyAmounts {
+  name: string;
+  months: number[];
+  total: number;
+}
+
+export interface CategoryYear extends MonthlyAmounts {
+  previous: number;
+  /** Its subcategories, if it has any with spending. */
+  parts: MonthlyAmounts[];
 }
 
 export interface YearTotals {
@@ -47,9 +63,23 @@ async function report(host: ReportsHost, from: Day, to: Day): Promise<SpendingRe
 
 const total = (items: { amount: number }[]) => sum(items.map(({ amount }) => amount));
 
-/** The top category of each one: «Alimentación» for «Alimentación / Supermercado». */
-const rootNames = (categories: SpendCategory[]) =>
-  new Map(categories.map(({ categoryId, path }) => [categoryId, path.split(" / ")[0]]));
+/** Adds up amounts by name and month. */
+class Monthly {
+  private readonly rows = new Map<string, number[]>();
+
+  add(name: string, month: number, amount: number): void {
+    if (!this.rows.has(name)) this.rows.set(name, new Array<number>(12).fill(0));
+    this.rows.get(name)![month] += amount;
+  }
+
+  /** The ones with something in some month, from most to least. */
+  list(): MonthlyAmounts[] {
+    return [...this.rows]
+      .filter(([, months]) => months.some((amount) => Math.abs(amount) >= 0.005))
+      .map(([name, months]) => ({ name, months, total: sum(months) }))
+      .sort((a, b) => b.total - a.total);
+  }
+}
 
 const expenses = (result: SpendingReport) =>
   result.byDayByCategory.filter(({ taxonomyId }) => taxonomyId === "spending_categories");
@@ -66,38 +96,57 @@ export async function readYear(
 ): Promise<YearSummary> {
   const [from, to] = [yearStart(year), lastDayOf(year, now)];
   const [previousFrom, previousTo] = [yearBefore(from), yearBefore(to)];
-  const [current, previous, categories] = await Promise.all([
+  const [current, previous, byMonth, categories, investments] = await Promise.all([
     report(host, from, to),
     report(host, previousFrom, previousTo),
+    // Wealthfolio only gives the sources of the income for the whole period.
+    mapLimited(monthsUntil(to), (month) => report(host, month.from, month.to), 3),
     host.spending.getCategories(),
+    readInvestments(
+      host,
+      settings,
+      { from, to },
+      { from: previousFrom, to: previousTo },
+    ),
   ]);
   const extraordinary = extraordinaryIn(settings, from, to);
 
-  const months = Array.from({ length: 12 }, () => ({ income: 0, outflow: 0 }));
+  const months = Array.from({ length: 12 }, (_, month) => {
+    const { saved = 0, fromSavings = 0 } = byMonth[month]?.current ?? {};
+    return { income: 0, outflow: 0, saved: saved - fromSavings };
+  });
   for (const { date, income, outflow } of current.byDay) {
     months[monthIndex(date)].income += income;
     months[monthIndex(date)].outflow += outflow;
   }
   for (const { day, amount } of extraordinary) months[monthIndex(day)].income -= amount;
 
-  const roots = rootNames(categories);
-  const rows = new Map<string, { months: number[]; previous: number }>();
-  const row = (categoryId: string) => {
-    const name = roots.get(categoryId) ?? NO_CATEGORY;
-    if (!rows.has(name)) rows.set(name, { months: new Array<number>(12).fill(0), previous: 0 });
-    return rows.get(name)!;
+  const paths = new Map(categories.map(({ categoryId, path }) => [categoryId, path]));
+  const split = (categoryId: string) => splitCategory(paths.get(categoryId) ?? NO_CATEGORY);
+  const roots = new Map<string, { whole: Monthly; parts: Monthly; previous: number }>();
+  const rootOf = (name: string) => {
+    if (!roots.has(name)) {
+      roots.set(name, { whole: new Monthly(), parts: new Monthly(), previous: 0 });
+    }
+    return roots.get(name)!;
   };
   for (const { date, categoryId, amount } of expenses(current)) {
-    row(categoryId).months[monthIndex(date)] += amount;
+    const [name, part] = split(categoryId);
+    const { whole, parts } = rootOf(name);
+    whole.add(name, monthIndex(date), amount);
+    parts.add(part || NO_SUBCATEGORY, monthIndex(date), amount);
   }
-  for (const { categoryId, amount } of expenses(previous)) row(categoryId).previous += amount;
+  for (const { categoryId, amount } of expenses(previous)) {
+    rootOf(split(categoryId)[0]).previous += amount;
+  }
 
   const names = new Map(categories.map(({ categoryId, name }) => [categoryId, name]));
-  const sources = new Map<string, number>();
-  for (const { categoryId, amount } of current.incomeBreakdown) {
-    const name = names.get(categoryId) ?? NO_CATEGORY;
-    sources.set(name, (sources.get(name) ?? 0) + amount);
-  }
+  const sources = new Monthly();
+  byMonth.forEach(({ incomeBreakdown }, month) => {
+    for (const { categoryId, amount } of incomeBreakdown) {
+      sources.add(names.get(categoryId) ?? NO_CATEGORY, month, amount);
+    }
+  });
 
   return {
     year,
@@ -110,13 +159,17 @@ export async function readYear(
     previousOutflow: previous.current.outflow,
     extraordinary,
     months,
-    categories: [...rows]
-      .map(([name, values]) => ({ name, ...values, total: sum(values.months) }))
+    categories: [...roots]
+      .map(([name, { whole, parts, previous: before }]) => {
+        const [row = { name, months: new Array<number>(12).fill(0), total: 0 }] = whole.list();
+        const list = parts.list();
+        const divided = list.some((part) => part.name !== NO_SUBCATEGORY);
+        return { ...row, previous: before, parts: divided ? list : [] };
+      })
       .filter((category) => category.total !== 0 || category.previous !== 0)
       .sort((a, b) => b.total - a.total),
-    sources: [...sources]
-      .map(([name, amount]) => ({ name, amount }))
-      .sort((a, b) => b.amount - a.amount),
+    sources: sources.list(),
+    investments,
   };
 }
 

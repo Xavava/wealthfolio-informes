@@ -1,6 +1,7 @@
 import type { Color } from "pdf-lib";
 import { MONTHS_SHORT, longDate, monthIndex, shortDate, yearOf, type Day } from "../lib/dates";
-import { euros, number, percent, quantity, whole } from "../lib/format";
+import { cents, euros, number, percent, quantity, whole } from "../lib/format";
+import type { Investments, Trade, Yield } from "../lib/investments";
 import { sum } from "../lib/settings";
 import {
   WEALTH_GROUPS,
@@ -9,7 +10,7 @@ import {
   type Snapshot,
   type WealthGroup,
 } from "../lib/wealth";
-import type { YearSummary, YearTotals } from "../lib/year";
+import type { MonthlyAmounts, YearSummary, YearTotals } from "../lib/year";
 import { INCOME, OUTFLOW, columnChart, segmentedBar } from "./charts";
 import { INK, LEFT, MUTED, Sheet, hex, mm, type Table } from "./sheet";
 
@@ -296,78 +297,189 @@ export async function yearPdf(summary: YearSummary, now: Day): Promise<Uint8Arra
 
   if (categories.length > 0) drawCategories(sheet, summary, partial);
 
-  sheet.startPage(title, "Detalle por meses, en euros y sin céntimos");
-  const monthly = (heading: string, first: string, rows: string[][], total: string[]) =>
-    block(sheet, heading, {
-      columns: [
-        { title: first, width: 31 },
-        ...MONTHS_SHORT.map((month) => ({ title: month, width: 11.2, align: "right" as const })),
-        { title: "Total", width: 14.6, align: "right" },
-      ],
-      rows,
-      total,
-      size: 7.4,
-      rowHeight: mm(4.9),
-    });
-  const outflows = months.map((month) => month.outflow);
-  monthly(
-    "Gastos por categoría",
-    "Categoría",
-    categories.map((category) => [
-      category.name,
-      ...category.months.map(whole),
-      whole(category.total),
-    ]),
-    ["Total", ...outflows.map(whole), whole(outflow)],
-  );
-  const reached = monthIndex(to);
-  const savings = months.map((month, index) =>
-    index > reached ? "" : number(month.income - month.outflow, 0),
-  );
-  monthly(
-    "Ahorro de cada mes",
-    "",
-    [
-      ["Ingresos", ...months.map((month) => whole(month.income)), whole(income)],
-      ["Gastos", ...outflows.map(whole), whole(outflow)],
-    ],
-    ["Ahorro", ...savings, number(saved, 0)],
-  );
+  if (summary.investments.yields.length > 0) drawYields(sheet, summary, partial);
 
-  const total = income + extraordinary;
+  sheet.startPage(title, "Detalle por meses, en euros", true);
+  drawMonths(sheet, summary);
+  drawTrades(sheet, summary.investments);
+  return sheet.save();
+}
+
+/** What the investments have paid: Wealthfolio leaves it out of the year's income. */
+function drawYields(sheet: Sheet, summary: YearSummary, partial: boolean): void {
+  const { year, investments } = summary;
+  const { yields, soldShares } = investments;
+  const figure = { width: 20, align: "right" as const };
+  const add = (value: (row: Yield) => number) => euros(sum(yields.map(value)));
+  const before = partial ? ` · ${year - 1}, hasta la misma fecha` : "";
+  const ifAny = (value: number) => (value ? euros(value) : "");
+  block(
+    sheet,
+    "Lo que han dado las inversiones",
+    {
+      columns: [
+        { title: "", width: 60 },
+        { title: "", width: 18 },
+        { title: "Bruto", ...figure },
+        { title: "Comisiones", ...figure },
+        { title: "Impuestos", ...figure },
+        { title: "Neto", ...figure },
+        { title: String(year - 1), ...figure },
+      ],
+      rows: yields.map(({ name, kind, gross, fee, tax, net, previous }) => [
+        name,
+        kind,
+        ifAny(gross),
+        ifAny(fee),
+        ifAny(tax),
+        euros(net),
+        euros(previous),
+      ]),
+      total: [
+        "Total",
+        "",
+        add((row) => row.gross),
+        add((row) => row.fee),
+        add((row) => row.tax),
+        add((row) => row.net),
+        add((row) => row.previous),
+      ],
+      rowHeight: mm(4.7),
+    },
+    `No está en los ingresos ni en el ahorro${before}`,
+  );
+  if (soldShares) sheet.paragraph("No incluye lo ganado o perdido al vender acciones.");
+}
+
+/** A name, the twelve months and the total. */
+function monthlyTable(
+  first: string,
+  rows: string[][],
+  total: string[],
+  rest: Partial<Table> = {},
+): Table {
+  return {
+    columns: [
+      { title: first, width: 48 },
+      ...MONTHS_SHORT.map((month) => ({ title: month, width: 16.4, align: "right" as const })),
+      { title: "Total", width: 20, align: "right" },
+    ],
+    rows,
+    total,
+    size: 7.6,
+    rowHeight: mm(4.4),
+    ...rest,
+  };
+}
+
+function drawMonths(sheet: Sheet, summary: YearSummary): void {
+  const { months, income, outflow, to, investments } = summary;
+  const monthlyRow = ({ name, months: amounts, total }: MonthlyAmounts) => [
+    name,
+    ...amounts.map(cents),
+    cents(total),
+  ];
+  const outflows = months.map((month) => month.outflow);
+
+  const rows: string[][] = [];
+  const heads = new Set<number>();
+  const nested = new Set<number>();
+  for (const category of summary.categories) {
+    if (category.months.every((amount) => cents(amount) === cents(0))) continue;
+    heads.add(rows.length);
+    rows.push(monthlyRow(category));
+    for (const part of category.parts) {
+      nested.add(rows.length);
+      rows.push(monthlyRow(part));
+    }
+  }
+  const spent = monthlyTable(
+    "Categoría",
+    rows,
+    ["Total", ...outflows.map(cents), cents(outflow)],
+    { heads, nested },
+  );
+  // It takes more than one page: it only needs room to start.
+  sheet.heading("Gastos por categoría y subcategoría", mm(20));
+  sheet.table(spent);
+
+  const extraordinary = new Array<number>(12).fill(0);
+  for (const { day, amount } of summary.extraordinary) extraordinary[monthIndex(day)] += amount;
+  const set = summary.extraordinary.length > 0;
+  const days = [...new Set(summary.extraordinary.map(({ day }) => day))].sort().map(shortDate);
   if (summary.sources.length > 0) {
+    const all = months.map((month, index) => month.income + extraordinary[index]);
     block(
       sheet,
       "De dónde ha venido el dinero",
-      {
-        columns: [
-          { title: "Ingresos", width: 90 },
-          { title: "Importe", width: 42, align: "right" },
-          { title: "Del total", width: 36, align: "right" },
-        ],
-        rows: summary.sources.map(({ name, amount }) => [
-          name,
-          euros(amount),
-          percent(amount / total),
-        ]),
-        total: ["Total", euros(total), ""],
-      },
-      extraordinary ? "Con los ingresos extraordinarios" : undefined,
+      monthlyTable("Ingresos", summary.sources.map(monthlyRow), [
+        "Total",
+        ...all.map(cents),
+        cents(sum(all)),
+      ]),
+      set ? `Con los ingresos extraordinarios: ${days.join(", ")}` : undefined,
     );
   }
-  if (summary.extraordinary.length > 0) {
-    block(sheet, "Ingresos extraordinarios", {
-      columns: [
-        { title: "Fecha", width: 126 },
-        { title: "Importe", width: 42, align: "right" },
-      ],
-      rows: [...summary.extraordinary]
-        .sort((a, b) => a.day.localeCompare(b.day))
-        .map(({ day, amount }) => [shortDate(day), euros(amount)]),
-      total: ["Total", euros(extraordinary)],
-    });
-  }
-  return sheet.save();
+
+  const reached = monthIndex(to);
+  const row = (name: string, amounts: number[]) => [
+    name,
+    ...amounts.map((amount, index) => (index > reached ? "" : cents(amount))),
+    cents(sum(amounts)),
+  ];
+  const saved = months.map((month) => month.income - month.outflow);
+  const incomes = row(set ? "Ingresos habituales" : "Ingresos", months.map((month) => month.income));
+  const expenses = row("Gastos", outflows);
+  const { put, back } = investments;
+  // What Wealthfolio counts as saved and did not go to the investments, such as a shared account.
+  const elsewhere = months.map((month, index) => put[index] - back[index] - month.saved);
+  const moves: [string, number[]][] = [
+    ["Ingresos extraordinarios", extraordinary],
+    ["Llevado a inversiones", put.map((amount) => -amount)],
+    ["Vuelto de inversiones", back],
+    ["Traspasos con otras cuentas", elsewhere],
+  ];
+  const used = moves.filter(([, amounts]) => amounts.some((amount) => Math.abs(amount) >= 0.005));
+  const left = months.map((_, index) =>
+    sum([saved[index], ...used.map(([, amounts]) => amounts[index])]),
+  );
+  block(
+    sheet,
+    "Ahorro de cada mes",
+    used.length === 0
+      ? monthlyTable("", [incomes, expenses], row("Ahorro", saved))
+      : monthlyTable(
+          "",
+          [incomes, expenses, row("Ahorro", saved), ...used.map((move) => row(...move))],
+          row("Queda en las cuentas", left),
+          { heads: new Set([2]) },
+        ),
+  );
+}
+
+function drawTrades(sheet: Sheet, { trades }: Investments): void {
+  if (trades.length === 0) return;
+  const figure = { width: 30, align: "right" as const };
+  const ifAny = (value: number, format: (value: number) => string) => (value ? format(value) : "");
+  const add = (value: (trade: Trade) => number) => ifAny(sum(trades.map(value)), euros);
+  block(sheet, "Compras y ventas de inversiones", {
+    columns: [
+      { title: "Valor", width: 58 },
+      { title: "Títulos comprados", ...figure },
+      { title: "Compras", ...figure },
+      { title: "Títulos vendidos", ...figure },
+      { title: "Ventas", ...figure },
+    ],
+    rows: trades.map(({ name, unitsBought, bought, unitsSold, sold }) => [
+      name,
+      ifAny(unitsBought, quantity),
+      ifAny(bought, euros),
+      ifAny(unitsSold, quantity),
+      ifAny(sold, euros),
+    ]),
+    total: ["Total", "", add(({ bought }) => bought), "", add(({ sold }) => sold)],
+    width: mm(178),
+  });
 }
 
 /** Bars by category, with last year's figure beside them. */
@@ -404,7 +516,7 @@ function drawCategories(sheet: Sheet, summary: YearSummary, partial: boolean): v
   sheet.line(sheet.y + mm(3.6), INK, 0.6);
   sheet.text(LEFT, sheet.y, "Total", { bold: true });
   row(figures(outflow, previousOutflow), true);
-  sheet.y -= rowHeight;
+  sheet.y -= rowHeight + mm(3.6);
 }
 
 export async function evolutionPdf(closings: Snapshot[], years: YearTotals[]): Promise<Uint8Array> {

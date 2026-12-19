@@ -8,11 +8,11 @@ Hecho para Wealthfolio 3.14.0 o superior y para datos en euros.
 
 ## Informes
 
-| Informe                  | Qué lleva                                                                                                                   |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| **Estado financiero**    | Lo que tienes y lo que debes hoy, con el detalle de cuentas, acciones, Letras, previsión y bienes, y lo que cambia en el año  |
-| **Resumen anual**        | Ingresos, gastos y ahorro de un año, por meses y categorías, comparados con el anterior hasta la misma fecha                |
-| **Evolución financiera** | El patrimonio al cierre de cada año, por grupos, y los ingresos, gastos y ahorro de todos ellos                             |
+| Informe                  | Qué lleva                                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Estado financiero**    | Lo que tienes y lo que debes hoy, con el detalle de cuentas, acciones, Letras, previsión y bienes, y lo que cambia en el año                       |
+| **Resumen anual**        | Ingresos, gastos y ahorro de un año, por meses y subcategorías, comparados con el anterior hasta la misma fecha, y lo que han dado las inversiones |
+| **Evolución financiera** | El patrimonio al cierre de cada año, por grupos, y los ingresos, gastos y ahorro de todos ellos                                                    |
 
 ## Extractos
 
@@ -44,6 +44,13 @@ Se guardan en el propio add-on.
 - El beneficiario y la categoría solo existen en las cuentas incluidas en el control de gastos de
   Wealthfolio. En las demás esas columnas quedan vacías.
 - Los ingresos y gastos son los del informe de gastos de Wealthfolio, con sus mismas cuentas.
+- Lo que dan las inversiones (dividendos, intereses de Letras y de seguros de ahorro) no está en esos
+  ingresos ni en el ahorro, porque Wealthfolio solo cuenta ahí las cuentas del control de gastos. El
+  resumen anual lo pone en su propio apartado, ya descontadas las comisiones y los impuestos. No
+  calcula lo ganado o perdido al vender.
+- «Queda en las cuentas» es el ahorro, menos lo llevado a inversiones y más lo que ha vuelto. Es el
+  neto del informe de gastos de Wealthfolio. Puede no coincidir con lo que cambia el saldo si hay
+  movimientos que ese informe no cuenta, como un abono sin más detalle o un préstamo.
 - Las cuentas archivadas no salen, porque Wealthfolio no se las enseña a los add-ons.
 - El saldo de las tarjetas es la suma de sus movimientos.
 - Lo que quedaba por pagar de un préstamo en el pasado se calcula con su cuota y su interés, sin
@@ -61,8 +68,8 @@ Todos son para leer, salvo el de guardar el PDF, que abre siempre la ventana de 
 - `alternative-assets.getAll` y `quotes.getHistory`: inmuebles, vehículo y préstamos, con sus
   valoraciones pasadas.
 - `spending.getReport` y `spending.getCategories`: ingresos y gastos por meses y categorías.
-- `activities.search`: los movimientos.
-- `activities.getTransferPair`: saber qué traspasos son entre tus cuentas.
+- `activities.search`: los movimientos, también los de las inversiones.
+- `activities.getTransferPair`: saber qué traspasos son entre tus cuentas, y cuáles van a inversiones.
 - `activities.searchCashActivities`: el beneficiario y la categoría de cada movimiento. Es la única
   función que los da.
 - `files.openSaveDialog`: guardar el PDF donde elijas.

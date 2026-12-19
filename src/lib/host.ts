@@ -97,6 +97,24 @@ export async function readDetails(
   }
 }
 
+/** Whether Wealthfolio counts an account in Spending, given that it has movements in those days. */
+export async function isInSpending(
+  host: ReportsHost,
+  accountId: string,
+  { from, to }: { from: Day; to: Day },
+): Promise<boolean> {
+  const { items } = await host.spending.searchCashActivities({
+    accountIds: [accountId],
+    startDate: dayStart(from),
+    endDate: dayEnd(to),
+    sortBy: "date",
+    sortDir: "asc",
+    offset: 0,
+    limit: 1,
+  });
+  return items.length > 0;
+}
+
 /** The year of the first movement there is. */
 export async function readFirstYear(host: ReportsHost, accounts: Account[]): Promise<number> {
   const accountIds = accounts.map(({ id }) => id);
@@ -105,6 +123,17 @@ export async function readFirstYear(host: ReportsHost, accounts: Account[]): Pro
     desc: false,
   });
   return yearOf(data[0] ? localDay(data[0].date) : today());
+}
+
+/** Commissions and taxes charged on their own are just that: they have no gross amount. */
+export function amountsOf(activity: ActivityDetails) {
+  const { activityType: type } = activity;
+  const net = Math.abs(Number(activity.amount ?? 0));
+  const fee = type === "FEE" ? net : Number(activity.fee ?? 0);
+  const tax = type === "TAX" ? net : Number(activity.tax ?? 0);
+  const charge = type === "FEE" || type === "TAX";
+  const gross = charge ? 0 : type === "BUY" ? net - fee - tax : net + fee + tax;
+  return { net, fee, tax, gross };
 }
 
 const NO_CASH = new Set(["DRIP", "DIVIDEND_IN_KIND", "STAKING_REWARD"]);

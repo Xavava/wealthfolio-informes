@@ -3,7 +3,7 @@ import { account, activity, category, fakeHost, holding, thing } from "../test/f
 import { mapLimited, readActivities } from "./host";
 import { NO_SETTINGS, groupOf, loadSettings, saveSettings } from "./settings";
 import { readClosings, readFinancialState, readWealth } from "./wealth";
-import { NO_CATEGORY } from "./filters";
+import { NO_CATEGORY, NO_SUBCATEGORY } from "./filters";
 import { readLargeIncomes, readYear, readYears } from "./year";
 
 const NOW = "2026-06-30";
@@ -192,6 +192,80 @@ describe("wealth", () => {
   });
 });
 
+/** Twelve months with something only in some of them. */
+const only = (amounts: Record<number, number>) =>
+  Array.from({ length: 12 }, (_, month) => amounts[month] ?? 0);
+
+describe("investments", () => {
+  const apart = account("aparte", "Cuenta aparte", "CASH");
+  const move = (id: string, type: string, date: string, amount: number, extra = {}) =>
+    activity(id, type, date, amount, extra);
+  const at = { assetName: "Acme", quantity: "10" };
+  const pays = move("banco", "TRANSFER_OUT", "2026-01-31T12:00:00Z", 503);
+  // The other half arrives in the next month: what counts is when it leaves the bank.
+  const arrives = move("valores", "TRANSFER_IN", "2026-02-02T12:00:00Z", 503);
+  const returns = move("valores", "TRANSFER_OUT", "2026-03-10T12:00:00Z", 79);
+  const collects = move("banco", "TRANSFER_IN", "2026-03-10T12:00:00Z", 79);
+  const other = move("aparte", "TRANSFER_OUT", "2026-03-11T12:00:00Z", 60);
+  const otherArrives = move("letras", "TRANSFER_IN", "2026-03-11T12:00:00Z", 60);
+  const host = fakeHost({
+    accounts: [bank, apart, shares, bills, pension, card],
+    activities: [
+      pays,
+      arrives,
+      returns,
+      collects,
+      other,
+      otherArrives,
+      move("valores", "BUY", "2026-02-02T13:00:00Z", 503, { ...at, fee: "2", tax: "1" }),
+      move("valores", "DIVIDEND", "2026-03-10T11:00:00Z", 79, { ...at, fee: "2", tax: "19" }),
+      move("valores", "DIVIDEND", "2025-03-10T11:00:00Z", 50, at),
+      move("valores", "DIVIDEND", "2025-09-10T11:00:00Z", 70, at),
+      move("letras", "INTEREST", "2026-04-10T11:00:00Z", 30),
+      move("letras", "SELL", "2026-04-11T11:00:00Z", 998, { assetName: "Bono", quantity: "1", fee: "2" }),
+      // The bank's own interest is already in the year's income.
+      move("banco", "INTEREST", "2026-04-10T11:00:00Z", 5),
+    ],
+    pairs: [
+      [pays.id, arrives.id],
+      [returns.id, collects.id],
+      [other.id, otherArrives.id],
+    ],
+    details: { [pays.id]: {}, [collects.id]: {} },
+    saved: [
+      { day: "2026-01-31", amount: 503 },
+      { day: "2026-03-10", amount: -79 },
+    ],
+  });
+
+  it("adds up what each one has paid and what it costs to trade", async () => {
+    const { investments } = await readYear(host, NO_SETTINGS, 2026, NOW);
+    expect(investments.yields).toEqual([
+      { name: "Acme", kind: "Dividendos", gross: 100, fee: 2, tax: 19, net: 79, previous: 50 },
+      { name: "letras", kind: "Intereses", gross: 30, fee: 0, tax: 0, net: 30, previous: 0 },
+      { name: "Compras y ventas", kind: "Comisiones", gross: 0, fee: 4, tax: 1, net: -5, previous: 0 },
+    ]);
+    expect(investments.trades).toEqual([
+      { name: "Bono", unitsBought: 0, bought: 0, unitsSold: 1, sold: 998 },
+      { name: "Acme", unitsBought: 10, bought: 503, unitsSold: 0, sold: 0 },
+    ]);
+    expect(investments.soldShares).toBe(false);
+  });
+
+  it("follows the money of the accounts in Spending, on the day it leaves or reaches them", async () => {
+    const { investments, months } = await readYear(host, NO_SETTINGS, 2026, NOW);
+    expect(investments.put).toEqual(only({ 0: 503 }));
+    expect(investments.back).toEqual(only({ 2: 79 }));
+    expect(months.map(({ saved }) => saved)).toEqual(only({ 0: 503, 2: -79 }));
+  });
+
+  it("takes the group the user chose for each account", async () => {
+    const settings = { ...NO_SETTINGS, groups: { letras: "Acciones" as const } };
+    const { investments } = await readYear(host, settings, 2026, NOW);
+    expect(investments.soldShares).toBe(true);
+  });
+});
+
 describe("year", () => {
   const prize = activity("banco", "DEPOSIT", "2026-03-05T10:00:00Z", 20000, {
     description: "Premio",
@@ -238,8 +312,8 @@ describe("year", () => {
       previousIncome: 1900,
       previousOutflow: 260,
     });
-    expect(summary.months[0]).toEqual({ income: 2000, outflow: 300 });
-    expect(summary.months[2]).toEqual({ income: 0, outflow: 0 });
+    expect(summary.months[0]).toEqual({ income: 2000, outflow: 300, saved: 0 });
+    expect(summary.months[2]).toEqual({ income: 0, outflow: 0, saved: 0 });
     expect(
       summary.categories.map(({ name, total, previous }) => ({ name, total, previous })),
     ).toEqual([
@@ -248,8 +322,23 @@ describe("year", () => {
       { name: "Casa", total: 0, previous: 60 },
     ]);
     expect(summary.sources).toEqual([
-      { name: "Premios", amount: 20000 },
-      { name: "Nómina", amount: 2000 },
+      { name: "Premios", months: only({ 2: 20000 }), total: 20000 },
+      { name: "Nómina", months: only({ 0: 2000 }), total: 2000 },
+    ]);
+  });
+
+  it("divides into subcategories only the categories that have them", async () => {
+    const { categories } = await readYear(host, settings, 2026, NOW);
+    expect(categories.map(({ name, parts }) => [name, parts])).toEqual([
+      [
+        "Alimentación",
+        [
+          { name: "Supermercado", months: only({ 0: 300 }), total: 300 },
+          { name: NO_SUBCATEGORY, months: only({ 1: 100 }), total: 100 },
+        ],
+      ],
+      [NO_CATEGORY, []],
+      ["Casa", []],
     ]);
   });
 

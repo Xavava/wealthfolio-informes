@@ -10,6 +10,7 @@ export const mm = (value: number): number => (value * 72) / 25.4;
 export const INK = hex("#191919");
 export const MUTED = hex("#666666");
 const GRID = hex("#e2e2e2");
+const BAND = hex("#f3f3f3");
 
 /** A4. */
 const SHORT = mm(210);
@@ -44,17 +45,23 @@ export interface Table {
   rowHeight?: number;
   /** The colour that marks each row in the charts, by the text of its first cell. */
   colors?: Record<string, Color>;
+  /** Rows that stand out, by their position, such as a category above its subcategories. */
+  heads?: ReadonlySet<number>;
+  /** Rows that hang from the one above, and stay with it in the same page. */
+  nested?: ReadonlySet<number>;
+  /** When it would be too wide for what it has to say. */
+  width?: number;
 }
 
 /** Draws on A4 pages from top to bottom, starting a new one when there is no room. */
 export class Sheet {
   /** Where the next thing goes. */
   y = 0;
-  readonly right: number;
+  right = 0;
   /** The width between the margins. */
-  readonly content: number;
-  private readonly height: number;
-  private readonly top: number;
+  content = 0;
+  private height = 0;
+  private top = 0;
   private page!: PDFPage;
   private readonly regularWidths = new Map<string, number>();
   private readonly boldWidths = new Map<string, number>();
@@ -67,21 +74,15 @@ export class Sheet {
     private readonly bold: PDFFont,
     private readonly drawable: ReadonlySet<number>,
     private readonly footer: string,
-    landscape: boolean,
-  ) {
-    this.height = landscape ? SHORT : LONG;
-    this.right = (landscape ? LONG : SHORT) - LEFT;
-    this.content = this.right - LEFT;
-    this.top = this.height - mm(38);
-  }
+  ) {}
 
-  static async create(title: string, footer: string, landscape = false): Promise<Sheet> {
+  static async create(title: string, footer: string): Promise<Sheet> {
     const doc = await PDFDocument.create();
     doc.setTitle(title);
     doc.setLanguage("es");
     const regular = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-    return new Sheet(doc, regular, bold, new Set(regular.getCharacterSet()), footer, landscape);
+    return new Sheet(doc, regular, bold, new Set(regular.getCharacterSet()), footer);
   }
 
   /** Numbers the pages and returns the file. */
@@ -90,7 +91,7 @@ export class Sheet {
     pages.forEach((page, index) => {
       this.page = page;
       this.text(LEFT, mm(10), this.footer, { size: 7.5, color: MUTED });
-      this.text(this.right, mm(10), `Página ${index + 1} de ${pages.length}`, {
+      this.text(page.getWidth() - LEFT, mm(10), `Página ${index + 1} de ${pages.length}`, {
         size: 7.5,
         color: MUTED,
         align: "right",
@@ -99,7 +100,11 @@ export class Sheet {
     return this.doc.save();
   }
 
-  startPage(title: string, subtitle: string): void {
+  startPage(title: string, subtitle: string, landscape = false): void {
+    this.height = landscape ? SHORT : LONG;
+    this.right = (landscape ? LONG : SHORT) - LEFT;
+    this.content = this.right - LEFT;
+    this.top = this.height - mm(38);
     this.title = title;
     this.subtitle = subtitle;
     this.addPage(subtitle);
@@ -257,18 +262,20 @@ export class Sheet {
 
   /** A long table goes on in the next page, with its heading again. */
   table(table: Table): void {
-    const { rows, total, size = 8.5, rowHeight = mm(5.1), colors } = table;
+    const { rows, total, size = 8.5, rowHeight = mm(5.1), colors, heads, nested } = table;
+    const content = Math.min(table.width ?? this.content, this.content);
+    const end = LEFT + content;
     const all = table.columns.reduce((sum, { width }) => sum + width, 0);
     const columns = table.columns.map((column) => ({
       ...column,
-      width: (column.width * this.content) / all,
+      width: (column.width * content) / all,
     }));
 
-    const drawRow = (cells: Cell[], bold: boolean, color: Color) => {
+    const drawRow = (cells: Cell[], bold: boolean, color: Color, indent = 0) => {
       let x = LEFT;
       columns.forEach(({ width, align = "left" }, index) => {
         const cell = cells[index] ?? "";
-        const swatch = index === 0 && colors ? mm(4.6) : 0;
+        const swatch = index > 0 ? 0 : colors ? mm(4.6) : indent;
         const room = width - swatch - 6;
         if (typeof cell !== "string") {
           const main = this.fit(cell.text, room, size, bold);
@@ -300,24 +307,29 @@ export class Sheet {
         true,
         MUTED,
       );
-      this.line(this.y - mm(1.7), INK, 0.6);
+      this.line(this.y - mm(1.7), INK, 0.6, LEFT, end);
       this.y -= rowHeight + mm(0.6);
     };
 
     header();
     rows.forEach((row, index) => {
+      let needed = 1;
+      if (!nested?.has(index)) while (nested?.has(index + needed)) needed += 1;
       // The total never goes alone to the next page.
-      const needed = index === rows.length - 1 && total ? 2 : 1;
-      if (this.y - (needed - 1) * rowHeight < BOTTOM) {
+      if (total && index + needed === rows.length) needed += 1;
+      const room = this.top - BOTTOM - 2 * rowHeight;
+      if (this.y - Math.min((needed - 1) * rowHeight, room) < BOTTOM) {
         this.addPage(`${this.subtitle} · continuación`);
         header();
       }
-      drawRow(row, false, INK);
-      this.line(this.y - mm(1.6));
+      const head = heads?.has(index) ?? false;
+      if (head) this.rectangle(LEFT, this.y - mm(1.6), content, rowHeight, BAND);
+      drawRow(row, head, INK, nested?.has(index) ? mm(3) : 0);
+      this.line(this.y - mm(1.6), GRID, 0.5, LEFT, end);
       this.y -= rowHeight;
     });
     if (total) {
-      this.line(this.y + rowHeight - mm(1.6), INK, 0.6);
+      this.line(this.y + rowHeight - mm(1.6), INK, 0.6, LEFT, end);
       drawRow(total, true, INK);
       this.y -= rowHeight;
     }

@@ -195,7 +195,7 @@ export async function statementPdf(
   const joint = parts.some(({ accounts }) => accounts.length > 1);
   const title = joint ? "Extracto conjunto" : "Extracto de movimientos";
   const landscape = parts.some(({ layout }) => layout.width > PORTRAIT);
-  const sheet = await Sheet.create(title, footerFor(now), landscape);
+  const sheet = await Sheet.create(title, footerFor(now));
   const period = `del ${shortDate(statement.from)} al ${shortDate(statement.to)}`;
 
   for (const { accounts, moves, shown, layout } of parts) {
@@ -203,7 +203,8 @@ export async function statementPdf(
     const together =
       names.length > 1 ? `${names.slice(0, -1).join(", ")} y ${names.at(-1)}` : names[0];
     const tooMany = together.length > 70;
-    sheet.startPage(title, `${tooMany ? `${names.length} cuentas` : together} · ${period}`);
+    const who = tooMany ? `${names.length} cuentas` : together;
+    sheet.startPage(title, `${who} · ${period}`, landscape);
     const investing = accounts.filter(({ account }) => isInvesting(account)).length;
     if (investing === accounts.length) {
       investingFigures(sheet, shown);

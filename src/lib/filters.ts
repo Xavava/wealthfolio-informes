@@ -39,6 +39,7 @@ export interface Filters {
 export const NO_FILTERS: Filters = { kinds: ALL, categories: ALL, payees: ALL, text: "" };
 
 export const NO_CATEGORY = "Sin categoría";
+export const NO_SUBCATEGORY = "Sin subcategoría";
 export const NO_PAYEE = "Sin beneficiario";
 
 /** A movement shared out among several categories has all of them. */

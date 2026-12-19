@@ -16,6 +16,9 @@ export const percent = (ratio: number, signed = false): string =>
 /** Whole euros for dense tables, with a dot where there is nothing. */
 export const whole = (value: number): string => (Math.abs(value) < 0.5 ? "·" : number(value, 0));
 
+/** With cents, and the same dot where there is nothing. */
+export const cents = (value: number): string => (Math.abs(value) < 0.005 ? "·" : number(value));
+
 /** 2.500 or 12,75: as many decimals as the quantity has, up to four. */
 export function quantity(value: number): string {
   const decimals = String(Number(value.toFixed(4))).split(".")[1]?.length ?? 0;

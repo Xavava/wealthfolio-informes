@@ -82,6 +82,12 @@ export interface Spent {
   income?: boolean;
 }
 
+/** Money that left the accounts in Spending without being spent; negative when it came back. */
+export interface Saved {
+  day: string;
+  amount: number;
+}
+
 export interface World {
   accounts: Account[];
   activities: ActivityDetails[];
@@ -94,6 +100,7 @@ export interface World {
   quotes: Record<string, Record<string, number>>;
   categories: SpendCategory[];
   spending: Spent[];
+  saved: Saved[];
   /** The payee and the categories of the movements in accounts with Spending. */
   details: Record<string, { payee?: string; categoryIds?: string[]; split?: boolean }>;
 }
@@ -112,6 +119,7 @@ export function fakeHost(partial: Partial<World>): ReportsHost {
     quotes: {},
     categories: [],
     spending: [],
+    saved: [],
     details: {},
     ...partial,
   };
@@ -180,9 +188,13 @@ export function fakeHost(partial: Partial<World>): ReportsHost {
             .filter((item) => Boolean(item.income) === income)
             .reduce((total, { amount }) => total + amount, 0);
         const days = [...new Set(items.map(({ day }) => day))];
+        const moved = world.saved.filter(({ day }) => inRange(day, from, to));
+        const [saved, fromSavings] = [1, -1].map((sign) =>
+          moved.reduce((total, { amount }) => total + Math.max(0, sign * amount), 0),
+        );
         return {
           baseCurrency: "EUR",
-          current: { income: add(true), outflow: add(false), count: items.length },
+          current: { income: add(true), outflow: add(false), saved, fromSavings },
           byDay: days.map((date) => {
             const list = items.filter(({ day }) => day === date);
             return { date, income: add(true, list), outflow: add(false, list) };
@@ -221,9 +233,11 @@ export function fakeHost(partial: Partial<World>): ReportsHost {
       getTransferPair: async (id) => {
         const pair = world.pairs.find((ids) => ids.includes(id));
         if (!pair) return null;
-        const [transferOut, transferIn] = pair.map((half) =>
-          world.activities.find((item) => item.id === half),
-        );
+        // Here the movements come as they are stored, with their date in another field.
+        const [transferOut, transferIn] = pair.map((half) => {
+          const { date, ...item } = world.activities.find(({ id: other }) => other === half)!;
+          return { ...item, activityDate: date };
+        });
         return { transferOut, transferIn } as never;
       },
     },

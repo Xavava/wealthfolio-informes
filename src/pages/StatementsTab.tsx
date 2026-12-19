@@ -17,6 +17,7 @@ import {
   ALL,
   NONE,
   NO_FILTERS,
+  NO_SUBCATEGORY,
   categoriesOf,
   choose,
   countBy,
@@ -66,7 +67,7 @@ function categoryTicks(counts: [string, number][]): Tick[] {
       .filter(([path]) => path !== root || entries.length > 1)
       .map(([path, count]) => ({
         value: path,
-        label: splitCategory(path)[1] || "Sin subcategoría",
+        label: splitCategory(path)[1] || NO_SUBCATEGORY,
         count,
         nested: true,
       })),
