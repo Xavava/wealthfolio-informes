@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.2] - 2026-12-20
+
+- Ajustes: las nóminas ya no salen en la lista de ingresos que se pueden marcar como extraordinarios.
+
 ## [0.4.1] - 2026-12-20
 
 - Ajustes: las fechas de las acciones bloqueadas y del vencimiento de las Letras ya se guardan. El

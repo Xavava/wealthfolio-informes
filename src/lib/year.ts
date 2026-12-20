@@ -328,6 +328,7 @@ const largest = (movements: LargeMovement[]): LargeMovement[] =>
  * The year's largest incomes and expenses, for the user to say which are
  * extraordinary. Only the incomes Wealthfolio counts that day: a deposit in an
  * account left out of Spending would otherwise be taken away from a total it is not in.
+ * A salary is never extraordinary.
  */
 export async function readLarge(
   host: ReportsHost,
@@ -337,7 +338,7 @@ export async function readLarge(
   const range = { from: yearStart(year), to: lastDayOf(year, now) };
   const accounts = await readAccounts(host);
   const ids = accounts.map(({ id }) => id);
-  const [deposits, { byDay }, { expenses }, categories] = await Promise.all([
+  const [deposits, { byDay }, { expenses, salaries }, categories] = await Promise.all([
     readActivities(host, accounts.filter(isCash).map(({ id }) => id), range, ["DEPOSIT"]),
     readReport(host, range),
     readExpenses(host, ids, range),
@@ -348,6 +349,7 @@ export async function readLarge(
   return {
     incomes: largest(
       deposits
+        .filter(({ id }) => !salaries.has(id))
         .map((activity) => ({
           id: activity.id,
           day: localDay(activity.date),

@@ -113,7 +113,7 @@ export function ExtraordinaryCard({ api, years, settings, onSettings, busy, run 
           <>
             <Movements
               title="Ingresos"
-              empty="Ese año no hay ingresos de 1.000 € o más."
+              empty="Ese año no hay ingresos de 1.000 € o más, aparte de las nóminas."
               year={year}
               found={large.incomes}
               marked={extraordinary}

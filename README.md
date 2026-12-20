@@ -33,7 +33,8 @@ Los números de tarjeta y de cuenta que vienen en el texto del banco salen tapad
 ## Ajustes
 
 - **Ingresos y gastos extraordinarios**: los que marques salen aparte, para que no tapen los de
-  siempre ni el ahorro. La lista enseña los de 1.000 € o más de cada año.
+  siempre ni el ahorro. La lista enseña los de 1.000 € o más de cada año, menos los ingresos con la
+  categoría «Nómina».
 - **Gastos fijos**: qué categorías son gastos que hay que pagar de todas formas. El resumen anual las
   separa de las demás.
 - **Acciones bloqueadas y vencimiento de las Letras**: cuántas y hasta qué día, para que salgan en el

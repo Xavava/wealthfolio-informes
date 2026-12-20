@@ -4,6 +4,8 @@ import { mapLimited, readDetails, type ReportsHost } from "./host";
 import { extraordinaryIn, sum, type Extraordinary, type Settings } from "./settings";
 
 const SPENDING = "spending_categories";
+/** Wealthfolio's own category for the salary: it stays the same when it is renamed. */
+const SALARY = "cat_income_salary";
 
 /** A movement Wealthfolio counts as spending. A refund has a negative amount. */
 export interface Expense {
@@ -26,12 +28,17 @@ interface Range {
   to: Day;
 }
 
-/** The movements of the accounts in Spending, and which of them are expenses. */
+/** The movements of the accounts in Spending, and which of them are expenses or salaries. */
 export async function readExpenses(
   host: ReportsHost,
   accountIds: string[],
   range: Range,
-): Promise<{ expenses: Expense[]; ids: Set<string>; accounts: Set<string> }> {
+): Promise<{
+  expenses: Expense[];
+  salaries: Set<string>;
+  ids: Set<string>;
+  accounts: Set<string>;
+}> {
   const items = [...(await readDetails(host, accountIds, range)).values()];
   const expenses = items.flatMap((item): Expense[] => {
     const amount = item.visibleSpendingAmount ?? 0;
@@ -62,6 +69,13 @@ export async function readExpenses(
   });
   return {
     expenses,
+    salaries: new Set(
+      items
+        .filter(({ assignments, splits }) =>
+          [...assignments, ...splits].some(({ categoryId }) => categoryId === SALARY),
+        )
+        .map(({ id }) => id),
+    ),
     ids: new Set(items.map(({ id }) => id)),
     accounts: new Set(items.map(({ accountId }) => accountId)),
   };

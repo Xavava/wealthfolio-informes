@@ -357,6 +357,9 @@ describe("year", () => {
   const refund = spend("2026-02-12", 20, "CREDIT");
   const gone = spend("2026-02-11", 40, "TRANSFER_OUT");
   const car = spend("2026-04-01", 9000, "WITHDRAWAL", { description: "Taller · Coche nuevo" });
+  const salary = spend("2026-01-31", 1100, "DEPOSIT", { description: "Nómina" });
+  // The same day, so that only the category tells them apart.
+  const bonus = spend("2026-01-31", 1000, "DEPOSIT", { description: "Bonus" });
   const host = fakeHost({
     accounts: [bank],
     activities: [
@@ -366,7 +369,8 @@ describe("year", () => {
       refund,
       gone,
       car,
-      activity("banco", "DEPOSIT", "2026-01-31T10:00:00Z", 2000, { description: "Nómina" }),
+      salary,
+      bonus,
       activity("banco", "DEPOSIT", "2026-02-10T10:00:00Z", 5000, { description: "No cuenta" }),
       activity("banco", "DEPOSIT", "2026-02-11T10:00:00Z", 50),
     ],
@@ -375,6 +379,8 @@ describe("year", () => {
       [food.id]: { payee: "Súper", categoryIds: ["food", "home"], split: true, spent: 100 },
       [refund.id]: { payee: "Súper", categoryIds: ["market"], spent: -20 },
       [gone.id]: { spent: 40, unlinked: true },
+      [salary.id]: { categoryIds: ["cat_income_salary"] },
+      [bonus.id]: {},
       [car.id]: { categoryIds: ["car"], spent: 9000 },
     },
     categories: [
@@ -383,6 +389,7 @@ describe("year", () => {
       category("home", "Vivienda"),
       category("car", "Automóvil"),
       category("salary", "Nómina", "income_sources"),
+      category("cat_income_salary", "Trabajo / Nómina", "income_sources"),
       category("prize", "Premios", "income_sources"),
     ],
     spending: [
@@ -515,9 +522,9 @@ describe("year", () => {
     ]);
   });
 
-  it("offers only the large movements the report counts", async () => {
+  it("offers only the large movements the report counts, and never a salary", async () => {
     const { incomes, expenses } = await readLarge(host, 2026, NOW);
-    expect(incomes.map(({ description }) => description)).toEqual(["Premio", "Nómina"]);
+    expect(incomes.map(({ description }) => description)).toEqual(["Premio", "Bonus"]);
     expect(expenses).toEqual([
       {
         id: car.id,

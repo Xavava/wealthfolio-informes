@@ -194,7 +194,9 @@ export function fakeHost(partial: Partial<World>): ReportsHost {
             const { payee, categoryIds = [], split, spent = 0, unlinked } = world.details[item.id];
             const assigned = categoryIds.map((categoryId) => ({
               categoryId,
-              taxonomyId: "spending_categories",
+              taxonomyId:
+                world.categories.find((item) => item.categoryId === categoryId)?.taxonomyId ??
+                "spending_categories",
               amount: String(Math.abs(spent) / categoryIds.length),
             }));
             return {
