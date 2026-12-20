@@ -35,11 +35,20 @@ import { Field, Picker, TickList, type Tick } from "./controls";
 import type { TabProps } from "./InformesPage";
 
 const PERIODS: Record<Period | "custom", string> = {
+  "1D": "Último día",
+  "1W": "Última semana",
+  "1M": "Último mes",
+  "3M": "Últimos 3 meses",
+  "6M": "Últimos 6 meses",
+  YTD: "En lo que va del año",
+  "1Y": "Último año",
+  "3Y": "Últimos 3 años",
+  "5Y": "Últimos 5 años",
+  ALL: "Todo el tiempo",
   "this-month": "Este mes",
   "last-month": "Mes pasado",
   "this-quarter": "Este trimestre",
   "last-quarter": "Trimestre pasado",
-  "this-year": "Este año",
   "last-year": "Año pasado",
   custom: "Otras fechas",
 };
@@ -74,10 +83,20 @@ function categoryTicks(counts: [string, number][]): Tick[] {
   ]);
 }
 
-export function StatementsTab({ api, accounts, settings, onSettings, busy, run, save }: TabProps) {
+export function StatementsTab({
+  api,
+  accounts,
+  years,
+  settings,
+  onSettings,
+  busy,
+  run,
+  save,
+}: TabProps) {
+  const rangeOf = (next: Period) => periodRange(next, today(), years[years.length - 1]);
   const [accountIds, setAccountIds] = useState<ReadonlySet<string>>(new Set());
   const [period, setPeriod] = useState<Period | "custom">("last-month");
-  const [dates, setDates] = useState(() => periodRange("last-month", today()));
+  const [dates, setDates] = useState(() => rangeOf("last-month"));
   const [format, setFormat] = useState<keyof typeof FORMATS>("separate");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [amounts, setAmounts] = useState({ min: "", max: "" });
@@ -115,7 +134,7 @@ export function StatementsTab({ api, accounts, settings, onSettings, busy, run, 
   const choosePeriod = (next: Period | "custom") => {
     setPeriod(next);
     if (next === "custom") return;
-    setDates(periodRange(next, today()));
+    setDates(rangeOf(next));
     setStatement(undefined);
   };
   const changeDate = (change: Partial<typeof dates>) => {

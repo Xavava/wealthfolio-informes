@@ -54,11 +54,35 @@ describe("dates", () => {
 
   it("knows the usual periods", () => {
     const now = "2026-02-15";
-    expect(periodRange("this-month", now)).toEqual({ from: "2026-02-01", to: now });
-    expect(periodRange("last-month", now)).toEqual({ from: "2026-01-01", to: "2026-01-31" });
-    expect(periodRange("this-quarter", now)).toEqual({ from: "2026-01-01", to: now });
-    expect(periodRange("last-quarter", now)).toEqual({ from: "2025-10-01", to: "2025-12-31" });
-    expect(periodRange("last-year", now)).toEqual({ from: "2025-01-01", to: "2025-12-31" });
+    expect(periodRange("this-month", now, 2011)).toEqual({ from: "2026-02-01", to: now });
+    expect(periodRange("last-month", now, 2011)).toEqual({ from: "2026-01-01", to: "2026-01-31" });
+    expect(periodRange("this-quarter", now, 2011)).toEqual({ from: "2026-01-01", to: now });
+    expect(periodRange("last-quarter", now, 2011)).toEqual({ from: "2025-10-01", to: "2025-12-31" });
+    expect(periodRange("last-year", now, 2011)).toEqual({ from: "2025-01-01", to: "2025-12-31" });
+  });
+
+  it("goes back to the same day in the periods of Wealthfolio", () => {
+    const now = "2028-02-29";
+    const from = (["1D", "1W", "1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "ALL"] as const).map(
+      (period) => {
+        const range = periodRange(period, now, 2011);
+        expect(range.to).toBe(now);
+        return range.from;
+      },
+    );
+    expect(from).toEqual([
+      "2028-02-28",
+      "2028-02-22",
+      "2028-01-29",
+      "2027-11-29",
+      "2027-08-29",
+      "2028-01-01",
+      // A year without 29 February.
+      "2027-02-28",
+      "2025-02-28",
+      "2023-02-28",
+      "2011-01-01",
+    ]);
   });
 });
 

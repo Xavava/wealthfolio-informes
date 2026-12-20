@@ -1,4 +1,4 @@
-import { daysBetween, type Day } from "./dates";
+import { addMonths, daysBetween, type Day } from "./dates";
 
 /** A value known on a day: what Wealthfolio keeps as the price of a house or a loan. */
 export interface KnownValue {
@@ -20,15 +20,6 @@ export const valueOn = (values: KnownValue[], day: Day): KnownValue | undefined 
 
 const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const parsed = (value: unknown): unknown => (typeof value === "string" ? JSON.parse(value) : value);
-
-/** The same day in another month, or the last one of a shorter month. */
-function addMonths(day: Day, months: number): Day {
-  const [year, month, date] = day.split("-").map(Number);
-  const lastDate = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
-  return new Date(Date.UTC(year, month - 1 + months, Math.min(date, lastDate)))
-    .toISOString()
-    .slice(0, 10);
-}
 
 /**
  * What was owed on a day. Wealthfolio works out the balance of a loan with

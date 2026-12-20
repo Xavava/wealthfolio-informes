@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.3] - 2026-12-20
+
+- Extractos: se pueden elegir los mismos periodos que en los análisis de Wealthfolio, desde «Último
+  día» hasta «Todo el tiempo». Siguen los meses, los trimestres, el año pasado y las fechas a mano.
+
 ## [0.4.2] - 2026-12-20
 
 - Ajustes: las nóminas ya no salen en la lista de ingresos que se pueden marcar como extraordinarios.

@@ -1,7 +1,7 @@
 {
   "id": "informes-pdf",
   "name": "Informes",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Guarda en PDF tu estado financiero, el resumen del año, la evolución y extractos de movimientos",
   "author": "Abel Marin",
   "main": "dist/addon.js",

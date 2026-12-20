@@ -16,7 +16,10 @@ Hecho para Wealthfolio 3.14.0 o superior y para datos en euros.
 
 ## Extractos
 
-1. Marca las cuentas y elige el periodo. «Ver movimientos» los lee.
+1. Marca las cuentas y elige el periodo. «Ver movimientos» los lee. Están los periodos de los análisis
+   de Wealthfolio, que cuentan hacia atrás desde hoy («Último mes» empieza el mismo día del mes
+   anterior), y los del calendario: este mes, mes pasado, trimestres y año pasado. También vale
+   cualquier otra fecha.
 2. Elige qué sale, con casillas: tipos de movimiento, categorías y subcategorías, y beneficiarios.
    También por texto (concepto, nota, beneficiario…) y por importe.
 3. Elige las columnas. Se recuerdan para la próxima vez. Las que se queden vacías no salen, y si no
