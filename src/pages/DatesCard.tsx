@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import {
   Button,
   Card,
@@ -54,6 +54,9 @@ export function DatesCard({ api, accounts, settings, onSettings, busy, run }: Ta
     setAmount("");
     setDay("");
   };
+  const addOnEnter = ({ key }: KeyboardEvent) => {
+    if (key === "Enter") add();
+  };
 
   return (
     <Card>
@@ -91,13 +94,8 @@ export function DatesCard({ api, accounts, settings, onSettings, busy, run }: Ta
         ) : held.length === 0 ? (
           <p className="text-muted-foreground text-sm">No tienes acciones ni Letras.</p>
         ) : (
-          <form
-            className="space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              add();
-            }}
-          >
+          // Not a form: Wealthfolio runs the add-ons where the browser does not send them.
+          <div className="space-y-4">
             <Field label="Inversión">
               {(id) => (
                 <Picker
@@ -116,6 +114,7 @@ export function DatesCard({ api, accounts, settings, onSettings, busy, run }: Ta
                     inputMode="decimal"
                     value={amount}
                     onChange={(event) => setAmount(event.target.value)}
+                    onKeyDown={addOnEnter}
                   />
                 )}
               </Field>
@@ -126,17 +125,18 @@ export function DatesCard({ api, accounts, settings, onSettings, busy, run }: Ta
                     type="date"
                     value={day}
                     onChange={(event) => setDay(event.target.value)}
+                    onKeyDown={addOnEnter}
                   />
                 )}
               </Field>
             </div>
             <div className="flex items-center justify-between gap-2">
               <p className="text-muted-foreground text-sm">Sin fecha: {units(left)}</p>
-              <Button type="submit" disabled={!isRight}>
+              <Button disabled={!isRight} onClick={add}>
                 Guardar la fecha
               </Button>
             </div>
-          </form>
+          </div>
         )}
       </CardContent>
     </Card>

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.1] - 2026-12-20
+
+- Ajustes: las fechas de las acciones bloqueadas y del vencimiento de las Letras ya se guardan. El
+  botón no hacía nada dentro de Wealthfolio.
+
 ## [0.4.0] - 2026-12-20
 
 - Estado financiero: la primera hoja dice qué tienes, cuándo puedes usarlo, cuántos meses de gasto
