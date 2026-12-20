@@ -5,7 +5,7 @@ import type { Day } from "./dates";
 export const ACCOUNT_GROUPS = ["Cuentas", "Acciones", "Letras", "Previsión"] as const;
 export type AccountGroup = (typeof ACCOUNT_GROUPS)[number];
 
-/** An income left out of the usual ones, such as a prize or the sale of a house. */
+/** An income or an expense left out of the usual ones, such as a prize or a new car. */
 export interface Extraordinary {
   id: string;
   day: Day;
@@ -52,7 +52,11 @@ const EXTRA: ColumnId[] = ["time", "payee", "category", "subcategory", "note"];
 export interface Settings {
   /** Only the accounts the user moved to another group, by account id. */
   groups: Record<string, AccountGroup>;
+  /** The incomes. */
   extraordinary: Extraordinary[];
+  extraordinaryExpenses: Extraordinary[];
+  /** The names of the top categories that have to be paid in any case. */
+  fixed: string[];
   releases: Release[];
   columns: ColumnId[];
 }
@@ -60,6 +64,8 @@ export interface Settings {
 export const NO_SETTINGS: Settings = {
   groups: {},
   extraordinary: [],
+  extraordinaryExpenses: [],
+  fixed: ["Cuotas", "Impuestos y tasas", "Seguros", "Suministros", "Vivienda"],
   releases: [],
   columns: (Object.keys(COLUMNS) as ColumnId[]).filter((column) => !EXTRA.includes(column)),
 };
@@ -88,9 +94,9 @@ export function groupOf(account: Account, settings: Settings): AccountGroup | "D
   return /\bletras\b/i.test(account.name) ? "Letras" : "Acciones";
 }
 
-/** Extraordinary incomes between two days, both included. */
-export const extraordinaryIn = (settings: Settings, from: Day, to: Day): Extraordinary[] =>
-  settings.extraordinary.filter(({ day }) => day >= from && day <= to);
+/** The ones between two days, both included. */
+export const extraordinaryIn = (marked: Extraordinary[], from: Day, to: Day): Extraordinary[] =>
+  marked.filter(({ day }) => day >= from && day <= to);
 
 /** The ones still to come, soonest first: once the day arrives there is nothing to wait for. */
 export const pendingReleases = (settings: Settings, now: Day): Release[] =>

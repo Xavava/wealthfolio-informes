@@ -90,10 +90,10 @@ export interface Statement {
 /** Shares, funds and the like: its movements have a quantity and a price. */
 export const isInvesting = (account: Account): boolean => !isCash(account) && !isCard(account);
 
-/** «Panadería · Compra con tarjeta» goes as a name and the rest; so does «Panadería // Compra». */
-function splitText(text: string): [string, string] {
+/** «Panadería · Compra con tarjeta» goes as a name and the rest, and so do «//» and «|». */
+export function splitText(text: string): [string, string] {
   const clean = maskNumbers(text.replace(/\s+/g, " ").trim());
-  for (const separator of [" · ", " // "]) {
+  for (const separator of [" · ", " // ", " | "]) {
     const at = clean.indexOf(separator);
     if (at > 0) return [clean.slice(0, at), clean.slice(at + separator.length)];
   }

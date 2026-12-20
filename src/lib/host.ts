@@ -97,24 +97,6 @@ export async function readDetails(
   }
 }
 
-/** Whether Wealthfolio counts an account in Spending, given that it has movements in those days. */
-export async function isInSpending(
-  host: ReportsHost,
-  accountId: string,
-  { from, to }: { from: Day; to: Day },
-): Promise<boolean> {
-  const { items } = await host.spending.searchCashActivities({
-    accountIds: [accountId],
-    startDate: dayStart(from),
-    endDate: dayEnd(to),
-    sortBy: "date",
-    sortDir: "asc",
-    offset: 0,
-    limit: 1,
-  });
-  return items.length > 0;
-}
-
 /** The year of the first movement there is. */
 export async function readFirstYear(host: ReportsHost, accounts: Account[]): Promise<number> {
   const accountIds = accounts.map(({ id }) => id);

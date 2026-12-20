@@ -1,7 +1,5 @@
-import type { SpendingReport } from "@wealthfolio/addon-sdk";
+import type { SpendCategory } from "@wealthfolio/addon-sdk";
 import {
-  dayEnd,
-  dayStart,
   localDay,
   monthIndex,
   monthsUntil,
@@ -14,7 +12,16 @@ import {
 import { NO_CATEGORY, NO_SUBCATEGORY, splitCategory } from "./filters";
 import { mapLimited, readAccounts, readActivities, type ReportsHost } from "./host";
 import { readInvestments, type Investments } from "./investments";
-import { extraordinaryIn, isCash, sum, type Extraordinary, type Settings } from "./settings";
+import { isCash, sum, type Extraordinary, type Settings } from "./settings";
+import {
+  isWhole,
+  readExpenses,
+  readPeriod,
+  readReport,
+  total,
+  type Expense,
+  type Period,
+} from "./spending";
 
 export interface YearSummary {
   year: number;
@@ -23,15 +30,37 @@ export interface YearSummary {
   /** Without the extraordinary ones, like everything else here. */
   income: number;
   outflow: number;
-  previousIncome: number;
-  previousOutflow: number;
-  extraordinary: Extraordinary[];
+  /** The same days of the year before, if the records go back to its beginning. */
+  previous?: { income: number; outflow: number };
+  /** The years `average` comes from: up to three before this one. None with fewer than two. */
+  averageYears: number[];
+  extraordinaryIncome: Extraordinary[];
+  extraordinaryExpenses: LabelledExpense[];
   /** `saved` is the money that left the accounts in Spending without being spent, less what came back. */
   months: { income: number; outflow: number; saved: number }[];
   categories: CategoryYear[];
   /** With the extraordinary ones: their category is not known here. */
   sources: MonthlyAmounts[];
+  /** The largest expenses, one by one. */
+  largest: LabelledExpense[];
+  /** Who got the most. */
+  payees: PayeeYear[];
+  /** The expenses that have no payee. */
+  withoutPayee: { count: number; amount: number };
+  /** Transfers that count as spending because they have neither category nor their other half. */
+  unlinked: number[];
   investments: Investments;
+}
+
+export interface LabelledExpense extends Expense {
+  /** «Alimentación / Supermercado». */
+  category: string;
+}
+
+export interface PayeeYear {
+  name: string;
+  count: number;
+  amount: number;
 }
 
 export interface MonthlyAmounts {
@@ -42,26 +71,24 @@ export interface MonthlyAmounts {
 
 export interface CategoryYear extends MonthlyAmounts {
   previous: number;
+  average: number;
+  /** Whether it has to be paid in any case, as the user said. */
+  fixed: boolean;
   /** Its subcategories, if it has any with spending. */
-  parts: MonthlyAmounts[];
+  parts: (MonthlyAmounts & { previous: number })[];
 }
 
 export interface YearTotals {
   year: number;
   income: number;
   outflow: number;
-  extraordinary: number;
+  extraordinaryIncome: number;
+  extraordinaryExpenses: number;
+  /** Whether the records go back to its beginning. */
+  whole: boolean;
+  /** By the name of the top category, without the extraordinary ones. */
+  categories: Map<string, number>;
 }
-
-async function report(host: ReportsHost, from: Day, to: Day): Promise<SpendingReport> {
-  const result = await host.spending.getReport({ startDate: dayStart(from), endDate: dayEnd(to) });
-  if (result.baseCurrency !== "EUR") {
-    throw new Error("Los informes solo admiten euros como moneda principal.");
-  }
-  return result;
-}
-
-const total = (items: { amount: number }[]) => sum(items.map(({ amount }) => amount));
 
 /** Adds up amounts by name and month. */
 class Monthly {
@@ -70,6 +97,10 @@ class Monthly {
   add(name: string, month: number, amount: number): void {
     if (!this.rows.has(name)) this.rows.set(name, new Array<number>(12).fill(0));
     this.rows.get(name)![month] += amount;
+  }
+
+  of(name: string): number[] {
+    return this.rows.get(name) ?? new Array<number>(12).fill(0);
   }
 
   /** The ones with something in some month, from most to least. */
@@ -81,12 +112,18 @@ class Monthly {
   }
 }
 
-const expenses = (result: SpendingReport) =>
-  result.byDayByCategory.filter(({ taxonomyId }) => taxonomyId === "spending_categories");
+/** The path of each category: «Alimentación / Supermercado». */
+const pathsOf = (categories: SpendCategory[]) => {
+  const paths = new Map(categories.map(({ categoryId, path }) => [categoryId, path]));
+  return (categoryId: string | undefined) => paths.get(categoryId ?? "") ?? NO_CATEGORY;
+};
 
 /** The last day of a year that can be reported: today in the current one. */
 export const lastDayOf = (year: number, now: Day): Day =>
   yearEnd(year) < now ? yearEnd(year) : now;
+
+const AVERAGED = 3;
+const LARGEST = 10;
 
 export async function readYear(
   host: ReportsHost,
@@ -94,50 +131,38 @@ export async function readYear(
   year: number,
   now: Day,
 ): Promise<YearSummary> {
-  const [from, to] = [yearStart(year), lastDayOf(year, now)];
-  const [previousFrom, previousTo] = [yearBefore(from), yearBefore(to)];
-  const [current, previous, byMonth, categories, investments] = await Promise.all([
-    report(host, from, to),
-    report(host, previousFrom, previousTo),
+  const accounts = await readAccounts(host);
+  const ids = accounts.map(({ id }) => id);
+  const range = { from: yearStart(year), to: lastDayOf(year, now) };
+  const before: { from: Day; to: Day }[] = [];
+  for (let index = 0; index < AVERAGED; index += 1) {
+    const { from, to } = before[index - 1] ?? range;
+    before.push({ from: yearBefore(from), to: yearBefore(to) });
+  }
+  const [period, [previous, ...earlier], byMonth, categories, spending] = await Promise.all([
+    readPeriod(host, settings, ids, range),
+    mapLimited(before, (days) => readPeriod(host, settings, ids, days)),
     // Wealthfolio only gives the sources of the income for the whole period.
-    mapLimited(monthsUntil(to), (month) => report(host, month.from, month.to), 3),
+    mapLimited(monthsUntil(range.to), (month) => readReport(host, month), 3),
     host.spending.getCategories(),
-    readInvestments(
-      host,
-      settings,
-      { from, to },
-      { from: previousFrom, to: previousTo },
-    ),
+    readExpenses(host, ids, range),
   ]);
-  const extraordinary = extraordinaryIn(settings, from, to);
+  const investments = await readInvestments(
+    host,
+    settings,
+    accounts,
+    range,
+    before[0],
+    spending,
+  );
 
   const months = Array.from({ length: 12 }, (_, month) => {
     const { saved = 0, fromSavings = 0 } = byMonth[month]?.current ?? {};
     return { income: 0, outflow: 0, saved: saved - fromSavings };
   });
-  for (const { date, income, outflow } of current.byDay) {
-    months[monthIndex(date)].income += income;
-    months[monthIndex(date)].outflow += outflow;
-  }
-  for (const { day, amount } of extraordinary) months[monthIndex(day)].income -= amount;
-
-  const paths = new Map(categories.map(({ categoryId, path }) => [categoryId, path]));
-  const split = (categoryId: string) => splitCategory(paths.get(categoryId) ?? NO_CATEGORY);
-  const roots = new Map<string, { whole: Monthly; parts: Monthly; previous: number }>();
-  const rootOf = (name: string) => {
-    if (!roots.has(name)) {
-      roots.set(name, { whole: new Monthly(), parts: new Monthly(), previous: 0 });
-    }
-    return roots.get(name)!;
-  };
-  for (const { date, categoryId, amount } of expenses(current)) {
-    const [name, part] = split(categoryId);
-    const { whole, parts } = rootOf(name);
-    whole.add(name, monthIndex(date), amount);
-    parts.add(part || NO_SUBCATEGORY, monthIndex(date), amount);
-  }
-  for (const { categoryId, amount } of expenses(previous)) {
-    rootOf(split(categoryId)[0]).previous += amount;
+  for (const { day, income, outflow } of period.byDay) {
+    months[monthIndex(day)].income += income;
+    months[monthIndex(day)].outflow += outflow;
   }
 
   const names = new Map(categories.map(({ categoryId, name }) => [categoryId, name]));
@@ -148,84 +173,198 @@ export async function readYear(
     }
   });
 
+  const comparable = isWhole(previous) ? previous : undefined;
+  const averaged = [previous, ...earlier].filter(isWhole);
+  const pathOf = pathsOf(categories);
+  const label = (expense: Expense): LabelledExpense => ({
+    ...expense,
+    category:
+      expense.parts.length > 1 ? "Varias" : pathOf(expense.parts[0]?.categoryId),
+  });
+  const apart = new Set(period.extraordinaryExpenses.map(({ id }) => id));
+  const usual = spending.expenses.filter(({ id }) => !apart.has(id));
+  const nameless = usual.filter(({ payee }) => !payee);
+
   return {
     year,
-    from,
-    to,
-    income: current.current.income - total(extraordinary),
-    outflow: current.current.outflow,
-    previousIncome:
-      previous.current.income - total(extraordinaryIn(settings, previousFrom, previousTo)),
-    previousOutflow: previous.current.outflow,
-    extraordinary,
+    ...range,
+    income: period.income,
+    outflow: period.outflow,
+    previous: comparable && { income: comparable.income, outflow: comparable.outflow },
+    averageYears: averaged.length < 2 ? [] : averaged.map(({ from }) => yearOf(from)).sort(),
+    extraordinaryIncome: period.extraordinaryIncome,
+    extraordinaryExpenses: period.extraordinaryExpenses.map(label),
     months,
-    categories: [...roots]
-      .map(([name, { whole, parts, previous: before }]) => {
-        const [row = { name, months: new Array<number>(12).fill(0), total: 0 }] = whole.list();
-        const list = parts.list();
-        const divided = list.some((part) => part.name !== NO_SUBCATEGORY);
-        return { ...row, previous: before, parts: divided ? list : [] };
-      })
-      .filter((category) => category.total !== 0 || category.previous !== 0)
-      .sort((a, b) => b.total - a.total),
+    categories: categoriesOf(settings, pathOf, period, comparable, averaged),
     sources: sources.list(),
+    largest: [...usual]
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, LARGEST)
+      .filter(({ amount }) => amount > 0)
+      .map(label),
+    payees: payeesOf(usual).slice(0, LARGEST),
+    withoutPayee: { count: nameless.length, amount: total(nameless) },
+    unlinked: usual
+      .filter(({ unlinked, parts }) => unlinked && parts.length === 0)
+      .map(({ amount }) => amount),
     investments,
   };
 }
 
-/** Income and spending of every year since `firstYear`, leaving out the empty ones. */
+function categoriesOf(
+  settings: Settings,
+  pathOf: (categoryId: string) => string,
+  period: Period,
+  previous: Period | undefined,
+  averaged: Period[],
+): CategoryYear[] {
+  const byPath = ({ byCategory }: Period) => {
+    const whole = new Monthly();
+    const parts = new Map<string, Monthly>();
+    for (const { day, categoryId, amount } of byCategory) {
+      const [name, part] = splitCategory(pathOf(categoryId));
+      if (!parts.has(name)) parts.set(name, new Monthly());
+      whole.add(name, monthIndex(day), amount);
+      parts.get(name)!.add(part || NO_SUBCATEGORY, monthIndex(day), amount);
+    }
+    return { whole, parts };
+  };
+  const now = byPath(period);
+  const last = previous && byPath(previous);
+  const all = averaged.map(byPath);
+  const names = new Set([...now.parts.keys(), ...[last, ...all].flatMap((each) => [...(each?.parts.keys() ?? [])])]);
+  return [...names]
+    .map((name) => {
+      const months = now.whole.of(name);
+      const before = last?.parts.get(name);
+      const list = now.parts.get(name)?.list() ?? [];
+      const listed = new Set(list.map((part) => part.name));
+      // The ones with nothing this year tell what is no longer spent.
+      for (const part of before?.list() ?? []) {
+        if (!listed.has(part.name)) {
+          list.push({ name: part.name, months: new Array<number>(12).fill(0), total: 0 });
+        }
+      }
+      const divided = list.some((part) => part.name !== NO_SUBCATEGORY);
+      return {
+        name,
+        months,
+        total: sum(months),
+        previous: sum(last?.whole.of(name) ?? []),
+        average: all.length ? sum(all.map(({ whole }) => sum(whole.of(name)))) / all.length : 0,
+        fixed: settings.fixed.includes(name),
+        parts: divided
+          ? list.map((part) => ({ ...part, previous: sum(before?.of(part.name) ?? []) }))
+          : [],
+      };
+    })
+    .filter(({ total: spent, previous: before, average }) =>
+      [spent, before, average].some((amount) => Math.abs(amount) >= 0.005),
+    )
+    .sort((a, b) => b.total - a.total);
+}
+
+function payeesOf(expenses: Expense[]): PayeeYear[] {
+  const rows = new Map<string, PayeeYear>();
+  for (const { payee, amount } of expenses) {
+    if (!payee) continue;
+    const row = rows.get(payee) ?? { name: payee, count: 0, amount: 0 };
+    row.count += 1;
+    row.amount += amount;
+    rows.set(payee, row);
+  }
+  return [...rows.values()].filter(({ amount }) => amount > 0).sort((a, b) => b.amount - a.amount);
+}
+
+/** Income and spending of every year since `firstYear`. */
 export async function readYears(
   host: ReportsHost,
   settings: Settings,
+  accountIds: string[],
   firstYear: number,
   now: Day,
 ): Promise<YearTotals[]> {
-  const result: YearTotals[] = [];
-  for (let year = firstYear; year <= yearOf(now); year += 1) {
-    const [from, to] = [yearStart(year), lastDayOf(year, now)];
-    const { income, outflow } = (await report(host, from, to)).current;
-    if (income === 0 && outflow === 0) continue;
-    const extraordinary = total(extraordinaryIn(settings, from, to));
-    result.push({ year, income: income - extraordinary, outflow, extraordinary });
-  }
-  return result;
+  const pathOf = pathsOf(await host.spending.getCategories());
+  const years = Array.from({ length: yearOf(now) - firstYear + 1 }, (_, index) => firstYear + index);
+  const periods = await mapLimited(
+    years,
+    (year) =>
+      readPeriod(host, settings, accountIds, { from: yearStart(year), to: lastDayOf(year, now) }),
+    3,
+  );
+  return periods.map((period, index) => {
+    const categories = new Map<string, number>();
+    for (const { categoryId, amount } of period.byCategory) {
+      const [name] = splitCategory(pathOf(categoryId));
+      categories.set(name, (categories.get(name) ?? 0) + amount);
+    }
+    return {
+      year: years[index],
+      income: period.income,
+      outflow: period.outflow,
+      extraordinaryIncome: total(period.extraordinaryIncome),
+      extraordinaryExpenses: total(period.extraordinaryExpenses),
+      whole: isWhole(period),
+      categories,
+    };
+  });
 }
 
-export interface LargeIncome extends Extraordinary {
+export interface LargeMovement extends Extraordinary {
   description: string;
-  accountName: string;
+  detail: string;
 }
 
 const LARGE = 1000;
 const MOST = 20;
 
+const largest = (movements: LargeMovement[]): LargeMovement[] =>
+  movements
+    .filter(({ amount }) => amount >= LARGE)
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, MOST);
+
 /**
- * The year's largest incomes, for the user to say which are extraordinary. Only the
- * ones Wealthfolio counts as income that day: a deposit in an account left out of
- * Spending would otherwise be taken away from a total it is not in.
+ * The year's largest incomes and expenses, for the user to say which are
+ * extraordinary. Only the incomes Wealthfolio counts that day: a deposit in an
+ * account left out of Spending would otherwise be taken away from a total it is not in.
  */
-export async function readLargeIncomes(
+export async function readLarge(
   host: ReportsHost,
   year: number,
   now: Day,
-): Promise<LargeIncome[]> {
-  const [from, to] = [yearStart(year), lastDayOf(year, now)];
-  const accounts = (await readAccounts(host)).filter(isCash);
+): Promise<{ incomes: LargeMovement[]; expenses: LargeMovement[] }> {
+  const range = { from: yearStart(year), to: lastDayOf(year, now) };
+  const accounts = await readAccounts(host);
   const ids = accounts.map(({ id }) => id);
-  const [activities, { byDay }] = await Promise.all([
-    readActivities(host, ids, { from, to }, ["DEPOSIT"]),
-    report(host, from, to),
+  const [deposits, { byDay }, { expenses }, categories] = await Promise.all([
+    readActivities(host, accounts.filter(isCash).map(({ id }) => id), range, ["DEPOSIT"]),
+    readReport(host, range),
+    readExpenses(host, ids, range),
+    host.spending.getCategories(),
   ]);
   const incomeOn = new Map(byDay.map(({ date, income }) => [date, income]));
-  return activities
-    .map((activity) => ({
-      id: activity.id,
-      day: localDay(activity.date),
-      amount: Number(activity.amount ?? 0),
-      description: activity.description || activity.comment || "Ingreso",
-      accountName: activity.accountName,
-    }))
-    .filter(({ day, amount }) => amount >= LARGE && amount <= (incomeOn.get(day) ?? 0) + 0.005)
-    .sort((a, b) => b.amount - a.amount)
-    .slice(0, MOST);
+  const pathOf = pathsOf(categories);
+  return {
+    incomes: largest(
+      deposits
+        .map((activity) => ({
+          id: activity.id,
+          day: localDay(activity.date),
+          amount: Number(activity.amount ?? 0),
+          description: activity.description || activity.comment || "Ingreso",
+          detail: activity.accountName,
+        }))
+        .filter(({ day, amount }) => amount <= (incomeOn.get(day) ?? 0) + 0.005),
+    ),
+    expenses: largest(
+      expenses.map(({ id, day, amount, payee, text, parts }) => ({
+        id,
+        day,
+        amount,
+        description: payee || text || "Gasto",
+        detail: parts.length > 1 ? "Varias" : pathOf(parts[0]?.categoryId),
+      })),
+    ),
+  };
 }

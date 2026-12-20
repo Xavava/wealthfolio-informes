@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { account, activity, category, fakeHost } from "../test/fakeHost";
-import { readStatement } from "./statement";
+import { readStatement, splitText } from "./statement";
 
 const first = account("uno", "Cuenta 1 - Diaria", "CASH");
 const second = account("dos", "Cuenta 2 - Reserva", "CASH");
@@ -82,6 +82,13 @@ describe("statement", () => {
       ["Tienda", "Devolución"],
       ["Ana", ""],
     ]);
+  });
+
+  it("takes the name from the start of the bank's text", () => {
+    expect(splitText("Tienda · Compra")).toEqual(["Tienda", "Compra"]);
+    expect(splitText("Tienda // Compra")).toEqual(["Tienda", "Compra"]);
+    expect(splitText("Cuota de préstamo | 123 456")).toEqual(["Cuota de préstamo", "123 456"]);
+    expect(splitText("Tienda")).toEqual(["Tienda", ""]);
   });
 
   it("brings the payee, the categories and the note of each one", async () => {

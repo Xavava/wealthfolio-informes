@@ -1,5 +1,6 @@
 import type { Account, AlternativeAssetHolding, Holding } from "@wealthfolio/addon-sdk";
-import { addDays, localDay, yearEnd, yearOf, type Day } from "./dates";
+import { causesOf, readOwnTransfers, type Causes } from "./causes";
+import { addDays, localDay, yearBefore, yearEnd, yearOf, yearStart, type Day } from "./dates";
 import {
   cashEffect,
   mapLimited,
@@ -10,6 +11,7 @@ import {
 } from "./host";
 import { loanBalance, valueOn, type KnownValue } from "./loans";
 import {
+  ACCOUNT_GROUPS,
   groupOf,
   isCard,
   isCash,
@@ -18,6 +20,7 @@ import {
   type AccountGroup,
   type Settings,
 } from "./settings";
+import { readPeriod, total } from "./spending";
 
 /** In the order they are drawn: each one keeps its colour in every report. */
 export const WEALTH_GROUPS = [
@@ -35,6 +38,10 @@ export type WealthGroup = AssetGroup | "Deudas";
 export interface Snapshot {
   day: Day;
   groups: Record<WealthGroup, number>;
+  /** The money put in each group of investments until that day, less what was taken out. */
+  contributed: Record<AccountGroup, number>;
+  /** What is owed on the loans of each group's things, such as a mortgage. Never negative. */
+  loans: Record<AssetGroup, number>;
   /** Everything owned, before taking away the debts. */
   assets: number;
   total: number;
@@ -44,6 +51,8 @@ interface Asset {
   holding: AlternativeAssetHolding;
   group: WealthGroup;
   known: KnownValue[];
+  /** For a loan, the group of the thing it paid for, if Wealthfolio knows it. */
+  linked?: AssetGroup;
 }
 
 /** What has to be read once to know the wealth on any day. */
@@ -63,6 +72,9 @@ const ASSET_GROUPS: Record<string, WealthGroup> = {
   vehicle: "Vehículo",
   liability: "Deudas",
 };
+
+const groupOfAsset = ({ kind }: AlternativeAssetHolding): WealthGroup =>
+  ASSET_GROUPS[kind.toLowerCase()] ?? "Otros bienes";
 
 const isNothing = (value: number) => Math.abs(value) < 0.005;
 
@@ -107,7 +119,13 @@ export async function readWealth(
     const known = quotes
       .map(({ timestamp, close }) => ({ day: timestamp.slice(0, 10), value: Math.abs(Number(close)) }))
       .sort((a, b) => a.day.localeCompare(b.day));
-    return { holding, group: ASSET_GROUPS[holding.kind.toLowerCase()] ?? "Otros bienes", known };
+    const linked = alternatives.find(({ id }) => id === holding.linkedAssetId);
+    return {
+      holding,
+      group: groupOfAsset(holding),
+      known,
+      linked: linked && (groupOfAsset(linked) as AssetGroup),
+    };
   });
 
   return {
@@ -123,7 +141,7 @@ export async function readWealth(
 /** Wealthfolio values each account every day; this reaches back if it has yet to do the last ones. */
 const VALUATION_WINDOW = 31;
 
-async function valuationOn(host: ReportsHost, accountId: string, day: Day) {
+export async function valuationOn(host: ReportsHost, accountId: string, day: Day) {
   const valuations = await host.portfolio.getHistoricalValuations(
     { type: "account", accountId },
     addDays(day, -VALUATION_WINDOW),
@@ -137,18 +155,25 @@ export async function cashOn(host: ReportsHost, accountId: string, day: Day): Pr
   return Number((await valuationOn(host, accountId, day))?.cashBalanceBase ?? 0);
 }
 
-/** What an account was worth at the end of a day. What is owed on a card is negative. */
+/** What an account was worth at the end of a day, and the money put in it until then. */
 async function accountValue(
   host: ReportsHost,
   { cards, holdings, now }: Wealth,
   { id }: Account,
   day: Day,
-): Promise<number> {
+): Promise<{ value: number; contributed: number }> {
   const card = cards.get(id);
-  if (card) return sum(card.filter((move) => move.day <= day).map(({ value }) => value));
-  const held = holdings.get(id);
-  if (held && day === now) return sum(held.map(marketValue));
-  return Number((await valuationOn(host, id, day))?.totalValueBase ?? 0);
+  // What is owed on a card is negative.
+  if (card) {
+    const value = sum(card.filter((move) => move.day <= day).map((move) => move.value));
+    return { value, contributed: 0 };
+  }
+  const valuation = await valuationOn(host, id, day);
+  const held = day === now ? holdings.get(id) : undefined;
+  return {
+    value: held ? sum(held.map(marketValue)) : Number(valuation?.totalValueBase ?? 0),
+    contributed: Number(valuation?.netContributionBase ?? 0),
+  };
 }
 
 function assetValue({ holding, group, known }: Asset, day: Day, now: Day): number {
@@ -157,29 +182,38 @@ function assetValue({ holding, group, known }: Asset, day: Day, now: Day): numbe
   return -loanBalance(holding.metadata, known, day);
 }
 
+const zeros = <K extends string>(keys: readonly K[]) =>
+  Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>;
+
 export async function snapshot(host: ReportsHost, wealth: Wealth, day: Day): Promise<Snapshot> {
-  const groups = Object.fromEntries(
-    [...WEALTH_GROUPS, "Deudas"].map((group) => [group, 0]),
-  ) as Record<WealthGroup, number>;
+  const groups: Record<WealthGroup, number> = { ...zeros(WEALTH_GROUPS), Deudas: 0 };
+  const contributed = zeros(ACCOUNT_GROUPS);
+  const loans = zeros(WEALTH_GROUPS);
   const values = await mapLimited(wealth.accounts, (account) =>
     accountValue(host, wealth, account, day),
   );
   wealth.accounts.forEach((account, index) => {
-    groups[groupOf(account, wealth.settings)] += values[index];
+    const group = groupOf(account, wealth.settings);
+    groups[group] += values[index].value;
+    if (group !== "Deudas") contributed[group] += values[index].contributed;
   });
-  for (const asset of wealth.assets) groups[asset.group] += assetValue(asset, day, wealth.now);
+  for (const asset of wealth.assets) {
+    const value = assetValue(asset, day, wealth.now);
+    groups[asset.group] += value;
+    if (asset.linked) loans[asset.linked] -= value;
+  }
   const assets = sum(WEALTH_GROUPS.map((group) => groups[group]));
-  return { day, groups, assets, total: assets + groups.Deudas };
+  return { day, groups, contributed, loans, assets, total: assets + groups.Deudas };
 }
 
-/** The end of each year since `firstYear`, and today for the current one. */
+/** The end of the year before `firstYear` and of each one since, and today for the current one. */
 export async function readClosings(
   host: ReportsHost,
   wealth: Wealth,
   firstYear: number,
 ): Promise<Snapshot[]> {
   const result: Snapshot[] = [];
-  for (let year = firstYear; year < yearOf(wealth.now); year += 1) {
+  for (let year = firstYear - 1; year < yearOf(wealth.now); year += 1) {
     result.push(await snapshot(host, wealth, yearEnd(year)));
   }
   return [...result, await snapshot(host, wealth, wealth.now)];
@@ -188,11 +222,13 @@ export async function readClosings(
 export interface Position {
   name: string;
   value: number;
-  /** Cash has no asset, quantity, price or cost. */
+  /** Cash has no asset, quantity or price. */
   asset?: string;
   quantity?: number;
   price?: number;
   cost?: number;
+  /** In Spanish, when Wealthfolio has one. */
+  sector?: string;
 }
 
 /** Part of an investment, and the day it has to wait for. */
@@ -216,6 +252,16 @@ export interface Good {
 export interface FinancialState {
   now: Snapshot;
   lastYear: Snapshot;
+  /** Why the wealth has changed since the end of last year. */
+  causes: Causes;
+  /** The days of this year's extraordinary incomes and expenses. */
+  extraordinaryDays: Day[];
+  /** What is spent in a month, the average of the last twelve. */
+  monthlyExpenses: number;
+  /** The home the user lives in, less what is owed on it. */
+  home?: number;
+  /** The names of what is owed. */
+  debts: string[];
   cash: Position[];
   shares: Position[];
   /** The part of the shares that cannot be sold yet. */
@@ -294,13 +340,51 @@ export async function readUnits(
   return [...units.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
+/** Wealthfolio uses the names of the GICS, in English. */
+const SECTORS: Record<string, string> = {
+  "Communication Services": "Comunicaciones",
+  "Consumer Discretionary": "Consumo",
+  "Consumer Staples": "Consumo básico",
+  Energy: "Energía",
+  Financials: "Finanzas",
+  "Health Care": "Sanidad",
+  Industrials: "Industria",
+  "Information Technology": "Tecnología",
+  Materials: "Materiales",
+  "Real Estate": "Inmobiliario",
+  Utilities: "Servicios públicos",
+};
+
+function sectorOf(holding: Holding): string | undefined {
+  const sectors = holding.instrument?.classifications?.sectors ?? [];
+  if (sectors.length > 1) return "Varios";
+  const name = sectors[0]?.topLevelCategory.name;
+  return name && (SECTORS[name] ?? name);
+}
+
+/** Nothing in Wealthfolio says which one it is, other than its name: «Vivienda habitual». */
+function homeOf({ assets, now }: Wealth): number | undefined {
+  const home = assets.find(
+    ({ group, holding }) => group === "Inmuebles" && /habitual/i.test(holding.name),
+  );
+  if (!home) return undefined;
+  const loans = assets.filter(({ holding }) => holding.linkedAssetId === home.holding.id);
+  return sum([home, ...loans].map((asset) => assetValue(asset, now, now)));
+}
+
 export async function readFinancialState(
   host: ReportsHost,
   wealth: Wealth,
 ): Promise<FinancialState> {
   const { accounts, settings, now } = wealth;
-  const current = await snapshot(host, wealth, now);
-  const lastYear = await snapshot(host, wealth, yearEnd(yearOf(now) - 1));
+  const ids = accounts.map(({ id }) => id);
+  const [current, lastYear, thisYear, lastMonths, own] = await Promise.all([
+    snapshot(host, wealth, now),
+    snapshot(host, wealth, yearEnd(yearOf(now) - 1)),
+    readPeriod(host, settings, ids, { from: yearStart(yearOf(now)), to: now }),
+    readPeriod(host, settings, ids, { from: addDays(yearBefore(now), 1), to: now }),
+    readOwnTransfers(host, accounts, settings, { from: yearStart(yearOf(now)), to: now }),
+  ]);
   const inGroup = (group: AccountGroup) =>
     accounts.filter((account) => groupOf(account, settings) === group);
 
@@ -310,8 +394,10 @@ export async function readFinancialState(
     for (const account of inGroup(group)) {
       const held = wealth.holdings.get(account.id);
       if (!held) {
-        const value = await accountValue(host, wealth, account, now);
-        positions.push({ name: account.name, value });
+        const { value, contributed } = await accountValue(host, wealth, account, now);
+        // What was put in a savings insurance is its cost; money in an account has none.
+        const cost = group === "Previsión" ? { cost: contributed } : {};
+        positions.push({ name: account.name, value, ...cost });
         continue;
       }
       for (const holding of held) {
@@ -327,6 +413,7 @@ export async function readFinancialState(
                 price: holding.price == null ? undefined : Number(holding.price),
                 cost:
                   holding.costBasis?.base == null ? undefined : Number(holding.costBasis.base),
+                sector: sectorOf(holding),
               },
         );
       }
@@ -341,6 +428,26 @@ export async function readFinancialState(
   return {
     now: current,
     lastYear,
+    causes: causesOf(lastYear, current, {
+      income: thisYear.income,
+      outflow: thisYear.outflow,
+      extraordinaryIncome: total(thisYear.extraordinaryIncome),
+      extraordinaryExpenses: total(thisYear.extraordinaryExpenses),
+      own: total(own),
+    }),
+    extraordinaryDays: [...thisYear.extraordinaryIncome, ...thisYear.extraordinaryExpenses]
+      .map(({ day }) => day)
+      .sort(),
+    monthlyExpenses: lastMonths.outflow / 12,
+    home: homeOf(wealth),
+    debts: [
+      ...accounts.filter(
+        ({ id }) => !isNothing(sum((wealth.cards.get(id) ?? []).map(({ value }) => value))),
+      ),
+      ...wealth.assets
+        .filter((asset) => asset.group === "Deudas" && !isNothing(assetValue(asset, now, now)))
+        .map(({ holding }) => holding),
+    ].map(({ name }) => name),
     cash: await positionsOf("Cuentas"),
     shares,
     locked: split(shares).filter(({ day }) => day),

@@ -12,6 +12,7 @@ import {
 import { today, yearOf } from "../lib/dates";
 import { readAccounts, readFirstYear } from "../lib/host";
 import { loadSettings, saveSettings, type Settings } from "../lib/settings";
+import { expenseCategories } from "../lib/spending";
 import { ReportsTab } from "./ReportsTab";
 import { SettingsTab } from "./SettingsTab";
 import { StatementsTab } from "./StatementsTab";
@@ -22,6 +23,8 @@ export interface TabProps {
   accounts: Account[];
   /** From the current one to the one with the first movement. */
   years: number[];
+  /** The top categories of the expenses. */
+  categories: string[];
   settings: Settings;
   onSettings: (settings: Settings) => void;
   /** What is being done, if anything: the rest waits for it. */
@@ -34,6 +37,7 @@ export interface TabProps {
 interface Loaded {
   accounts: Account[];
   years: number[];
+  categories: string[];
 }
 
 const errorText = (error: unknown): string =>
@@ -60,11 +64,15 @@ export function InformesPage({ api }: { api: HostAPI }) {
   useEffect(() => {
     void run("load", async () => {
       const accounts = await readAccounts(api);
-      const firstYear = await readFirstYear(api, accounts);
+      const [firstYear, categories] = await Promise.all([
+        readFirstYear(api, accounts),
+        api.spending.getCategories(),
+      ]);
       const now = yearOf(today());
       setSettings(await loadSettings(api.storage));
       setLoaded({
         accounts: [...accounts].sort((a, b) => a.name.localeCompare(b.name, "es")),
+        categories: expenseCategories(categories),
         years: Array.from({ length: Math.max(1, now - firstYear + 1) }, (_, index) => now - index),
       });
     });

@@ -96,17 +96,33 @@ export interface World {
   holdings: Record<string, Holding[]>;
   /** What each investment account was worth at the end of a day. */
   valuations: Record<string, Record<string, number>>;
+  /** The money put in each account until the end of a day. */
+  contributions: Record<string, Record<string, number>>;
   things: AlternativeAssetHolding[];
   quotes: Record<string, Record<string, number>>;
   categories: SpendCategory[];
   spending: Spent[];
   saved: Saved[];
   /** The payee and the categories of the movements in accounts with Spending. */
-  details: Record<string, { payee?: string; categoryIds?: string[]; split?: boolean }>;
+  details: Record<string, Detail>;
 }
 
-export const category = (categoryId: string, path: string): SpendCategory =>
-  ({ categoryId, path, name: path.split(" / ").at(-1) }) as SpendCategory;
+export interface Detail {
+  payee?: string;
+  categoryIds?: string[];
+  /** Shared out among its categories, in equal parts. */
+  split?: boolean;
+  /** What it counts as spending; negative for a refund. */
+  spent?: number;
+  unlinked?: boolean;
+}
+
+export const category = (
+  categoryId: string,
+  path: string,
+  taxonomyId = "spending_categories",
+): SpendCategory =>
+  ({ categoryId, path, taxonomyId, name: path.split(" / ").at(-1) }) as SpendCategory;
 
 export function fakeHost(partial: Partial<World>): ReportsHost {
   const world: World = {
@@ -115,6 +131,7 @@ export function fakeHost(partial: Partial<World>): ReportsHost {
     pairs: [],
     holdings: {},
     valuations: {},
+    contributions: {},
     things: [],
     quotes: {},
     categories: [],
@@ -123,6 +140,12 @@ export function fakeHost(partial: Partial<World>): ReportsHost {
     details: {},
     ...partial,
   };
+  const latest = (values: Record<string, number> = {}, until: string) =>
+    Object.keys(values)
+      .filter((day) => day <= until)
+      .sort()
+      .map((day) => values[day])
+      .at(-1) ?? 0;
   const inRange = (day: string, from?: string, to?: string) =>
     (!from || day >= from) && (!to || day <= to);
 
@@ -145,6 +168,7 @@ export function fakeHost(partial: Partial<World>): ReportsHost {
             valuationDate,
             totalValueBase,
             cashBalanceBase: cash,
+            netContributionBase: latest(world.contributions[accountId], valuationDate),
           })) as never;
       },
     },
@@ -166,14 +190,21 @@ export function fakeHost(partial: Partial<World>): ReportsHost {
               accountIds!.includes(accountId) &&
               inRange(localDay(date), localDay(startDate!), localDay(endDate!)),
           )
-          .map(({ id }) => {
-            const { payee, categoryIds = [], split } = world.details[id];
-            const assigned = categoryIds.map((categoryId) => ({ categoryId }));
+          .map(({ date, ...item }) => {
+            const { payee, categoryIds = [], split, spent = 0, unlinked } = world.details[item.id];
+            const assigned = categoryIds.map((categoryId) => ({
+              categoryId,
+              taxonomyId: "spending_categories",
+              amount: String(Math.abs(spent) / categoryIds.length),
+            }));
             return {
-              id,
+              ...item,
+              activityDate: date,
               payee: payee ? { id: payee, name: payee } : null,
               assignments: split ? [] : assigned,
               splits: split ? assigned : [],
+              visibleSpendingAmount: spent,
+              transferLinkStatus: unlinked ? "unlinked" : null,
             };
           });
         return { items: items.slice(offset, offset + limit), totalCount: items.length } as never;

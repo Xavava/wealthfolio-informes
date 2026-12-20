@@ -9,7 +9,7 @@ import {
   type Move,
   type Statement,
 } from "../lib/statement";
-import { footerFor } from "./reports";
+import { footerFor } from "./common";
 import { Sheet, mm, type Cell, type Table } from "./sheet";
 
 export interface StatementOptions {

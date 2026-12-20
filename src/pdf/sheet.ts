@@ -220,7 +220,10 @@ export class Sheet {
       const x = LEFT + index * width;
       this.text(x, this.y, label, { color: MUTED });
       this.text(x, this.y - mm(6.5), value, { size, bold: true });
-      if (note) this.text(x, this.y - mm(11.5), note, { size: 8, color: MUTED });
+      if (note) {
+        const shown = this.fit(note, width - 4, 8);
+        this.text(x, this.y - mm(11.5), shown, { size: 8, color: MUTED });
+      }
     });
     this.y -= mm(notes ? 21 : 15);
   }

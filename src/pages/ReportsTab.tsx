@@ -9,14 +9,17 @@ import {
   CardTitle,
 } from "@wealthfolio/ui";
 import { today, yearOf } from "../lib/dates";
-import { readClosings, readFinancialState, readWealth } from "../lib/wealth";
-import { readYear, readYears } from "../lib/year";
-import { evolutionPdf, financialStatePdf, yearPdf } from "../pdf/reports";
+import { readEvolution } from "../lib/evolution";
+import { readFinancialState, readWealth } from "../lib/wealth";
+import { readYear } from "../lib/year";
+import { evolutionPdf } from "../pdf/evolution";
+import { financialStatePdf } from "../pdf/state";
+import { yearPdf } from "../pdf/year";
 import { Field, YearPicker } from "./controls";
 import type { TabProps } from "./InformesPage";
 
-/** The years a closing chart shows well at first; the user can ask for more. */
-const USUAL_YEARS = 10;
+/** The years the charts show well; the user can ask for more. */
+const USUAL_YEARS = 9;
 
 function Report({
   title,
@@ -71,8 +74,7 @@ export function ReportsTab({ api, years, settings, busy, run, save }: TabProps) 
     run("evolution", async () => {
       const now = today();
       const wealth = await readWealth(api, settings, now);
-      const closings = await readClosings(api, wealth, since);
-      const pdf = await evolutionPdf(closings, await readYears(api, settings, since, now));
+      const pdf = await evolutionPdf(await readEvolution(api, wealth, since));
       await save(pdf, `Evolución financiera ${since}-${yearOf(now)}`);
     });
 
@@ -80,14 +82,14 @@ export function ReportsTab({ api, years, settings, busy, run, save }: TabProps) 
     <div className="grid gap-4 lg:grid-cols-3">
       <Report
         title="Estado financiero"
-        description="Lo que tienes y lo que debes hoy, con el detalle de cada cosa y lo que ha cambiado en el año."
+        description="Qué tienes hoy, cuándo puedes usarlo y por qué ha cambiado en el año."
         busy={busy === "state"}
         waiting={waiting}
         onSave={() => void state()}
       />
       <Report
         title="Resumen anual"
-        description="Ingresos, gastos y ahorro de un año, por meses y subcategorías, y lo que han dado tus inversiones."
+        description="En qué has gastado, qué ha cambiado frente a otros años y adónde ha ido el ahorro."
         busy={busy === "year"}
         waiting={waiting}
         onSave={() => void summary()}
@@ -98,7 +100,7 @@ export function ReportsTab({ api, years, settings, busy, run, save }: TabProps) 
       </Report>
       <Report
         title="Evolución financiera"
-        description="Tu patrimonio al cierre de cada año, y los ingresos y gastos de todos ellos."
+        description="De dónde viene el cambio de tu patrimonio cada año: ahorro, inversiones e inmuebles."
         busy={busy === "evolution"}
         waiting={waiting}
         onSave={() => void evolution()}

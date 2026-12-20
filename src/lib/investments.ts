@@ -1,14 +1,7 @@
 import type { Account, ActivityDetails } from "@wealthfolio/addon-sdk";
 import { addDays, localDay, monthIndex, type Day } from "./dates";
-import {
-  amountsOf,
-  isInSpending,
-  mapLimited,
-  readAccounts,
-  readActivities,
-  type ReportsHost,
-} from "./host";
-import { groupOf, isCash, type Settings } from "./settings";
+import { amountsOf, mapLimited, readActivities, type ReportsHost } from "./host";
+import { groupOf, isCash, type AccountGroup, type Settings } from "./settings";
 
 export interface Range {
   from: Day;
@@ -44,6 +37,15 @@ export interface Investments {
   put: number[];
   /** And what came back. */
   back: number[];
+  /** All of it by where it went, also to accounts out of Spending. Negative when it came back. */
+  flows: Flow[];
+}
+
+export interface Flow {
+  /** A group of investments, or the name of another account. */
+  group?: AccountGroup;
+  name: string;
+  amount: number;
 }
 
 const ORDER: Yield["kind"][] = ["Dividendos", "Intereses", "Comisiones"];
@@ -56,7 +58,7 @@ const KIND_OF: Record<string, Yield["kind"]> = {
   TAX: "Comisiones",
 };
 
-const isInvestment = (account: Account, settings: Settings): boolean =>
+export const isInvestment = (account: Account, settings: Settings): boolean =>
   !["Cuentas", "Deudas"].includes(groupOf(account, settings));
 
 const nameOf = ({ assetName, assetSymbol, accountName }: ActivityDetails): string =>
@@ -120,63 +122,72 @@ function readTrades(activities: ActivityDetails[]): Trade[] {
 /** The halves of a transfer may have different dates: these days more are read on each side. */
 const MARGIN = 10;
 
-/** The money that goes from the accounts in Spending to the investments, and back. */
+/** The two halves of each transfer of some accounts that is linked. */
+export async function readPairs(host: ReportsHost, accountIds: string[], range: Range) {
+  const transfers = await readActivities(host, accountIds, range, ["TRANSFER_IN", "TRANSFER_OUT"]);
+  const pairs = await mapLimited(transfers, ({ id }) => host.activities.getTransferPair(id));
+  // A transfer between two of these accounts is read twice.
+  const once = new Map(pairs.flatMap((pair) => (pair ? [[pair.transferOut.id, pair]] : [])));
+  return [...once.values()];
+}
+
+/**
+ * The money that goes from the accounts in Spending to the rest, and back.
+ * `followed` has the movements of the accounts in Spending in those days: Wealthfolio
+ * only counts those, and the report has to agree with it.
+ */
 async function readFlows(
   host: ReportsHost,
+  settings: Settings,
   accounts: Account[],
-  investing: Account[],
   range: Range,
-): Promise<Pick<Investments, "put" | "back">> {
-  const transfers = await readActivities(
-    host,
-    investing.map(({ id }) => id),
-    { from: addDays(range.from, -MARGIN), to: addDays(range.to, MARGIN) },
-    ["TRANSFER_IN", "TRANSFER_OUT"],
-  );
-  const isInvesting = new Set(investing.map(({ id }) => id));
-  const pairs = await mapLimited(transfers, ({ id }) => host.activities.getTransferPair(id));
-  const halves = pairs
-    .flatMap((pair) =>
-      pair
-        ? [
-            { ...pair.transferOut, leaves: true },
-            { ...pair.transferIn, leaves: false },
-          ]
-        : [],
-    )
-    .filter(({ accountId }) => !isInvesting.has(accountId));
-
-  const known = new Set(accounts.map(({ id }) => id));
-  const others = [...new Set(halves.map(({ accountId }) => accountId))].filter((id) =>
-    known.has(id),
-  );
-  // Wealthfolio only follows the money of these, and the report has to agree with it.
-  const followed = await mapLimited(others, (id) => isInSpending(host, id, range));
-  const included = new Set(others.filter((_, index) => followed[index]));
-
+  followed: ReadonlySet<string>,
+): Promise<Pick<Investments, "put" | "back" | "flows">> {
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  const pairs = await readPairs(host, [...byId.keys()], {
+    from: addDays(range.from, -MARGIN),
+    to: addDays(range.to, MARGIN),
+  });
   const put = new Array<number>(12).fill(0);
   const back = new Array<number>(12).fill(0);
-  for (const { accountId, leaves, activityDate, amount } of halves) {
-    const day = localDay(activityDate);
-    if (!included.has(accountId) || day < range.from || day > range.to) continue;
-    (leaves ? put : back)[monthIndex(day)] += Number(amount ?? 0);
+  const flows = new Map<string, Flow>();
+  for (const { transferOut, transferIn } of pairs) {
+    const [half, other, sign] = followed.has(transferOut.id)
+      ? [transferOut, transferIn, 1]
+      : [transferIn, transferOut, -1];
+    const account = byId.get(other.accountId);
+    if (!account || !followed.has(half.id)) continue;
+    const amount = Number(half.amount ?? 0);
+    const invested = isInvestment(account, settings);
+    if (invested) (sign > 0 ? put : back)[monthIndex(localDay(half.activityDate))] += amount;
+    const group = invested ? (groupOf(account, settings) as AccountGroup) : undefined;
+    const name = group ?? account.name;
+    const flow = flows.get(name) ?? { group, name, amount: 0 };
+    flow.amount += sign * amount;
+    flows.set(name, flow);
   }
-  return { put, back };
+  return {
+    put,
+    back,
+    flows: [...flows.values()].filter(({ amount }) => Math.abs(amount) >= 0.005),
+  };
 }
 
 export async function readInvestments(
   host: ReportsHost,
   settings: Settings,
+  accounts: Account[],
   range: Range,
   before: Range,
+  spending: { ids: ReadonlySet<string>; accounts: ReadonlySet<string> },
 ): Promise<Investments> {
-  const accounts = await readAccounts(host);
   const investing = accounts.filter((account) => isInvestment(account, settings));
   const ids = investing.map(({ id }) => id);
+  const outside = accounts.filter(({ id }) => !spending.accounts.has(id));
   const [current, previous, flows] = await Promise.all([
     readActivities(host, ids, range),
     readActivities(host, ids, before),
-    readFlows(host, accounts, investing, range),
+    readFlows(host, settings, outside, range, spending.ids),
   ]);
   const shares = new Set(
     investing

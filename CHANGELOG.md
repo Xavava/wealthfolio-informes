@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0] - 2026-12-20
+
+- Estado financiero: la primera hoja dice qué tienes, cuándo puedes usarlo, cuántos meses de gasto
+  cubren tus cuentas, por qué ha cambiado tu patrimonio en el año y qué fechas vienen. El detalle va
+  en la segunda, con el sector y la ganancia de cada acción.
+- Resumen anual: empieza por lo que ha cambiado en los gastos y adónde ha ido el ahorro. Separa los
+  gastos fijos de los variables, los compara con la media de los tres años anteriores y enseña los
+  diez mayores y los beneficiarios en los que más se ha ido.
+- Resumen anual: avisa de los traspasos sin vincular, que Wealthfolio cuenta como gasto.
+- Evolución financiera: de dónde viene el cambio de cada año (ahorro, inversiones, aportaciones de
+  fuera, inmuebles y vehículo), qué parte de los ingresos se ha ahorrado, la rentabilidad de las
+  acciones y el gasto de cada año por categoría.
+- Ajustes: también se pueden marcar gastos extraordinarios, y elegir qué categorías son gastos fijos.
+- Los años que empiezan a medias no entran en las medias ni en las comparaciones.
+- No pide ningún permiso nuevo.
+
 ## [0.3.0] - 2026-12-20
 
 - Ajustes: hasta cuándo están bloqueadas unas acciones y cuándo vencen las Letras. Wealthfolio no

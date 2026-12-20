@@ -4,7 +4,9 @@ import { mapLimited, readActivities } from "./host";
 import { NO_SETTINGS, groupOf, loadSettings, saveSettings } from "./settings";
 import { readClosings, readFinancialState, readUnits, readWealth } from "./wealth";
 import { NO_CATEGORY, NO_SUBCATEGORY } from "./filters";
-import { readLargeIncomes, readYear, readYears } from "./year";
+import { causesOf } from "./causes";
+import { readEvolution, returnOn } from "./evolution";
+import { readLarge, readYear, readYears } from "./year";
 
 const NOW = "2026-06-30";
 
@@ -64,6 +66,8 @@ describe("settings", () => {
     const settings = {
       groups: { banco: "Previsión" as const },
       extraordinary: [{ id: "a", day: "2026-01-01", amount: 5 }],
+      extraordinaryExpenses: [{ id: "b", day: "2026-01-02", amount: 7 }],
+      fixed: ["Vivienda"],
       releases: [{ asset: "Acme", name: "Acme", quantity: 4, day: "2030-04-01" }],
       columns: ["day" as const, "payee" as const],
     };
@@ -87,7 +91,14 @@ describe("wealth", () => {
     ],
     holdings: {
       valores: [
-        holding("Acme", 10, 12, { costBasis: { base: 100 } }),
+        holding("Acme", 10, 12, {
+          costBasis: { base: 100 },
+          instrument: {
+            id: "Acme",
+            name: "Acme",
+            classifications: { sectors: [{ topLevelCategory: { name: "Financials" } }] },
+          },
+        }),
         holding("Efectivo", 0, 0, { holdingType: "cash", marketValue: { base: 0 } }),
       ],
       letras: [holding("Letras", 3, 1000)],
@@ -115,7 +126,7 @@ describe("wealth", () => {
 
   it("adds up what there was at the end of each year and today", async () => {
     const wealth = await readWealth(host, NO_SETTINGS, NOW);
-    const [before, now] = await readClosings(host, wealth, 2025);
+    const [before, now] = await readClosings(host, wealth, 2026);
     expect(before.day).toBe("2025-12-31");
     expect(before.groups).toEqual({
       Inmuebles: 240000,
@@ -147,7 +158,15 @@ describe("wealth", () => {
     const state = await readFinancialState(host, wealth);
     expect(state.cash).toEqual([{ name: "Cuenta corriente", value: 4000 }]);
     expect(state.shares).toEqual([
-      { name: "Acme", asset: "Acme", value: 120, quantity: 10, price: 12, cost: 100 },
+      {
+        name: "Acme",
+        asset: "Acme",
+        value: 120,
+        quantity: 10,
+        price: 12,
+        cost: 100,
+        sector: "Finanzas",
+      },
     ]);
     expect(state.locked).toEqual([]);
     expect(state.bills).toEqual([{ name: "Letras", day: undefined, quantity: 3, value: 3000 }]);
@@ -248,7 +267,7 @@ describe("wealth", () => {
       holdings: { valores: [holding("Acme", 1, 0, { marketValue: { base: null } })] },
     });
     const wealth = await readWealth(unpriced, NO_SETTINGS, NOW);
-    await expect(readClosings(unpriced, wealth, 2026)).rejects.toThrow("Falta la cotización");
+    await expect(readClosings(unpriced, wealth, 2027)).rejects.toThrow("Falta la cotización");
   });
 });
 
@@ -315,6 +334,7 @@ describe("investments", () => {
   it("follows the money of the accounts in Spending, on the day it leaves or reaches them", async () => {
     const { investments, months } = await readYear(host, NO_SETTINGS, 2026, NOW);
     expect(investments.put).toEqual(only({ 0: 503 }));
+    expect(investments.flows).toEqual([{ group: "Acciones", name: "Acciones", amount: 424 }]);
     expect(investments.back).toEqual(only({ 2: 79 }));
     expect(months.map(({ saved }) => saved)).toEqual(only({ 0: 503, 2: -79 }));
   });
@@ -330,56 +350,97 @@ describe("year", () => {
   const prize = activity("banco", "DEPOSIT", "2026-03-05T10:00:00Z", 20000, {
     description: "Premio",
   });
+  const spend = (day: string, amount: number, type = "WITHDRAWAL", extra = {}) =>
+    activity("banco", type, `${day}T10:00:00Z`, amount, extra);
+  const market = spend("2026-01-10", 300);
+  const food = spend("2026-02-10", 100);
+  const refund = spend("2026-02-12", 20, "CREDIT");
+  const gone = spend("2026-02-11", 40, "TRANSFER_OUT");
+  const car = spend("2026-04-01", 9000, "WITHDRAWAL", { description: "Taller · Coche nuevo" });
   const host = fakeHost({
     accounts: [bank],
     activities: [
       prize,
+      market,
+      food,
+      refund,
+      gone,
+      car,
       activity("banco", "DEPOSIT", "2026-01-31T10:00:00Z", 2000, { description: "Nómina" }),
       activity("banco", "DEPOSIT", "2026-02-10T10:00:00Z", 5000, { description: "No cuenta" }),
       activity("banco", "DEPOSIT", "2026-02-11T10:00:00Z", 50),
     ],
+    details: {
+      [market.id]: { payee: "Súper", categoryIds: ["market"], spent: 300 },
+      [food.id]: { payee: "Súper", categoryIds: ["food", "home"], split: true, spent: 100 },
+      [refund.id]: { payee: "Súper", categoryIds: ["market"], spent: -20 },
+      [gone.id]: { spent: 40, unlinked: true },
+      [car.id]: { categoryIds: ["car"], spent: 9000 },
+    },
     categories: [
       category("food", "Alimentación"),
       category("market", "Alimentación / Supermercado"),
-      category("home", "Casa"),
-      category("salary", "Nómina"),
-      category("prize", "Premios"),
+      category("home", "Vivienda"),
+      category("car", "Automóvil"),
+      category("salary", "Nómina", "income_sources"),
+      category("prize", "Premios", "income_sources"),
     ],
     spending: [
       { day: "2026-01-31", categoryId: "salary", amount: 2000, income: true },
       { day: "2026-03-05", categoryId: "prize", amount: 20000, income: true },
       { day: "2026-01-10", categoryId: "market", amount: 300 },
-      { day: "2026-02-10", categoryId: "food", amount: 100 },
-      { day: "2026-02-11", categoryId: "gone", amount: 40 },
-      { day: "2025-02-10", categoryId: "market", amount: 200 },
+      { day: "2026-02-10", categoryId: "food", amount: 50 },
+      { day: "2026-02-10", categoryId: "home", amount: 50 },
+      { day: "2026-02-12", categoryId: "market", amount: -20 },
+      { day: "2026-02-11", categoryId: "", amount: 40 },
+      { day: "2026-04-01", categoryId: "car", amount: 9000 },
+      { day: "2025-01-10", categoryId: "market", amount: 200 },
       { day: "2025-03-10", categoryId: "home", amount: 60 },
       { day: "2025-09-10", categoryId: "home", amount: 900 },
       { day: "2025-01-31", categoryId: "salary", amount: 1900, income: true },
+      { day: "2024-01-10", categoryId: "market", amount: 100 },
+      // The records begin here: this year is not whole.
+      { day: "2023-05-10", categoryId: "market", amount: 7 },
     ],
   });
   const settings = {
     ...NO_SETTINGS,
     extraordinary: [{ id: prize.id, day: "2026-03-05", amount: 20000 }],
+    extraordinaryExpenses: [
+      { id: car.id, day: "2026-04-01", amount: 1 },
+      { id: "no está", day: "2026-04-02", amount: 500 },
+    ],
   };
 
-  it("compares the current year with the same days of the last one", async () => {
+  it("sets the extraordinary apart and compares with the same days of the last year", async () => {
     const summary = await readYear(host, settings, 2026, NOW);
     expect(summary).toMatchObject({
       from: "2026-01-01",
       to: NOW,
       income: 2000,
-      outflow: 440,
-      previousIncome: 1900,
-      previousOutflow: 260,
+      // The car goes apart with what it costs now, and what is gone takes nothing away.
+      outflow: 420,
+      previous: { income: 1900, outflow: 260 },
+      averageYears: [2024, 2025],
     });
+    expect(summary.extraordinaryExpenses.map(({ amount, category: name }) => [amount, name])).toEqual([
+      [9000, "Automóvil"],
+    ]);
     expect(summary.months[0]).toEqual({ income: 2000, outflow: 300, saved: 0 });
     expect(summary.months[2]).toEqual({ income: 0, outflow: 0, saved: 0 });
+    expect(summary.months[3]).toEqual({ income: 0, outflow: 0, saved: 0 });
     expect(
-      summary.categories.map(({ name, total, previous }) => ({ name, total, previous })),
+      summary.categories.map(({ name, total, previous, average, fixed }) => [
+        name,
+        total,
+        previous,
+        average,
+        fixed,
+      ]),
     ).toEqual([
-      { name: "Alimentación", total: 400, previous: 200 },
-      { name: NO_CATEGORY, total: 40, previous: 0 },
-      { name: "Casa", total: 0, previous: 60 },
+      ["Alimentación", 330, 200, 150, false],
+      ["Vivienda", 50, 60, 30, true],
+      [NO_CATEGORY, 40, 0, 0, false],
     ]);
     expect(summary.sources).toEqual([
       { name: "Premios", months: only({ 2: 20000 }), total: 20000 },
@@ -393,29 +454,229 @@ describe("year", () => {
       [
         "Alimentación",
         [
-          { name: "Supermercado", months: only({ 0: 300 }), total: 300 },
-          { name: NO_SUBCATEGORY, months: only({ 1: 100 }), total: 100 },
+          { name: "Supermercado", months: only({ 0: 300, 1: -20 }), total: 280, previous: 200 },
+          { name: NO_SUBCATEGORY, months: only({ 1: 50 }), total: 50, previous: 0 },
         ],
       ],
+      ["Vivienda", []],
       [NO_CATEGORY, []],
-      ["Casa", []],
     ]);
   });
 
-  it("compares a finished year with all of the one before", async () => {
+  it("lists the largest expenses, who got the most and the transfers without their half", async () => {
+    const summary = await readYear(host, settings, 2026, NOW);
+    expect(summary.largest.map(({ amount, category: name }) => [amount, name])).toEqual([
+      [300, "Alimentación / Supermercado"],
+      [100, "Varias"],
+      [40, NO_CATEGORY],
+    ]);
+    expect(summary.payees).toEqual([{ name: "Súper", count: 3, amount: 380 }]);
+    expect(summary.withoutPayee).toEqual({ count: 1, amount: 40 });
+    expect(summary.unlinked).toEqual([40]);
+  });
+
+  it("compares a finished year with all of the one before, if its records are whole", async () => {
     const summary = await readYear(host, settings, 2025, NOW);
     expect(summary).toMatchObject({ to: "2025-12-31", income: 1900, outflow: 1160 });
+    // With only one year before there is no average, and 2023 does not count.
+    expect(summary.averageYears).toEqual([]);
+    expect((await readYear(host, settings, 2024, NOW)).previous).toBeUndefined();
   });
 
-  it("sets the extraordinary incomes of each year apart", async () => {
-    expect(await readYears(host, settings, 2023, NOW)).toEqual([
-      { year: 2025, income: 1900, outflow: 1160, extraordinary: 0 },
-      { year: 2026, income: 2000, outflow: 440, extraordinary: 20000 },
+  it("gives each year with its categories", async () => {
+    const years = await readYears(host, settings, ["banco"], 2025, NOW);
+    expect(years.map(({ categories, ...rest }) => ({ ...rest, categories: [...categories] }))).toEqual([
+      {
+        year: 2025,
+        income: 1900,
+        outflow: 1160,
+        extraordinaryIncome: 0,
+        extraordinaryExpenses: 0,
+        whole: true,
+        categories: [
+          ["Alimentación", 200],
+          ["Vivienda", 960],
+        ],
+      },
+      {
+        year: 2026,
+        income: 2000,
+        outflow: 420,
+        extraordinaryIncome: 20000,
+        extraordinaryExpenses: 9000,
+        whole: true,
+        categories: [
+          ["Alimentación", 330],
+          ["Vivienda", 50],
+          [NO_CATEGORY, 40],
+          ["Automóvil", 0],
+        ],
+      },
     ]);
   });
 
-  it("offers only the large incomes the report counts", async () => {
-    const incomes = await readLargeIncomes(host, 2026, NOW);
+  it("offers only the large movements the report counts", async () => {
+    const { incomes, expenses } = await readLarge(host, 2026, NOW);
     expect(incomes.map(({ description }) => description)).toEqual(["Premio", "Nómina"]);
+    expect(expenses).toEqual([
+      {
+        id: car.id,
+        day: "2026-04-01",
+        amount: 9000,
+        description: "Taller · Coche nuevo",
+        detail: "Automóvil",
+      },
+    ]);
+  });
+});
+
+describe("causes", () => {
+  const other = account("aparte", "Cuenta aparte", "CASH");
+  const move = (id: string, type: string, day: string, amount: number) =>
+    activity(id, type, `${day}T10:00:00Z`, amount);
+  const pays = move("banco", "TRANSFER_OUT", "2025-04-10", 1000);
+  const arrives = move("valores", "TRANSFER_IN", "2025-04-10", 1000);
+  const car = move("banco", "WITHDRAWAL", "2025-05-10", 4000);
+  // The company puts this in the plan: it never goes through the user's accounts.
+  const company = move("plan", "TRANSFER_IN", "2025-06-10", 300);
+  const host = fakeHost({
+    accounts: [bank, other, shares, pension],
+    activities: [
+      move("banco", "DEPOSIT", "2025-01-10", 10000),
+      move("banco", "WITHDRAWAL", "2025-01-11", 2000),
+      move("aparte", "DEPOSIT", "2025-02-10", 55),
+      pays,
+      arrives,
+      car,
+      company,
+    ],
+    pairs: [[pays.id, arrives.id]],
+    details: {
+      [pays.id]: {},
+      [car.id]: { categoryIds: ["car"], spent: 4000 },
+    },
+    categories: [category("car", "Automóvil"), category("home", "Vivienda")],
+    spending: [
+      { day: "2025-01-10", categoryId: "salary", amount: 10000, income: true },
+      { day: "2025-01-11", categoryId: "home", amount: 2000 },
+      { day: "2025-05-10", categoryId: "car", amount: 4000 },
+    ],
+    holdings: { valores: [holding("Acme", 10, 120)], plan: [holding("Fondo", 1, 310)] },
+    valuations: {
+      valores: { "2025-04-10": 1000, "2025-12-31": 1100, [NOW]: 1200 },
+      plan: { "2025-12-31": 305, [NOW]: 310 },
+    },
+    contributions: {
+      valores: { "2025-04-10": 1000 },
+      plan: { "2025-06-10": 300 },
+    },
+    things: [
+      thing("Casa", "property", 200000),
+      thing("Coche", "vehicle", 9000),
+      thing("Préstamo", "liability", 4500, { linkedAssetId: "Coche" }),
+    ],
+    quotes: {
+      Casa: { "2020-01-01": 180000, "2025-06-30": 190000, "2026-06-30": 200000 },
+      Coche: { "2025-05-10": 10000, "2026-06-30": 9000 },
+      Préstamo: { "2025-05-10": 6000, "2026-06-01": 4500 },
+    },
+  });
+  const settings = {
+    ...NO_SETTINGS,
+    extraordinaryExpenses: [{ id: car.id, day: "2025-05-10", amount: 4000 }],
+  };
+
+  it("explains the whole change of each year", async () => {
+    const wealth = await readWealth(host, settings, NOW);
+    const [first, second] = await readEvolution(host, wealth, 2025);
+    expect(first.causes).toEqual({
+      saved: 8000,
+      extraordinaryIncome: 0,
+      extraordinaryExpenses: -4000,
+      // The shares won 100, and the plan 5.
+      investments: 105,
+      outside: 300,
+      property: 10000,
+      // The car less what was owed on it.
+      vehicle: 4000,
+      goods: 0,
+      // The deposit in an account out of Spending.
+      rest: 55,
+    });
+    expect(first.gains).toEqual({ Acciones: 100, Letras: 0, Previsión: 5 });
+    expect(second.causes).toMatchObject({ investments: 105, property: 10000, vehicle: 500, rest: 0 });
+    for (const { before, closing, causes } of [first, second]) {
+      const all = Object.values(causes).reduce((a, b) => a + b, 0);
+      expect(all).toBeCloseTo(closing.total - before.total, 6);
+    }
+  });
+
+  it("gives the same causes in the financial state", async () => {
+    const wealth = await readWealth(host, settings, NOW);
+    const state = await readFinancialState(host, wealth);
+    const [, second] = await readEvolution(host, wealth, 2025);
+    expect(state.causes).toEqual(second.causes);
+    expect(state.debts).toEqual(["Préstamo"]);
+    expect(state.home).toBeUndefined();
+    // Nothing was spent in the last twelve months other than before them.
+    expect(state.monthlyExpenses).toBe(0);
+  });
+
+  it("finds the home by its name, less what is owed on it", async () => {
+    const homes = fakeHost({
+      things: [
+        thing("Vivienda habitual", "property", 100000),
+        thing("Hipoteca", "liability", 30000, { linkedAssetId: "Vivienda habitual" }),
+      ],
+      quotes: { "Vivienda habitual": { "2020-01-01": 100000 }, Hipoteca: { "2020-01-01": 30000 } },
+    });
+    const state = await readFinancialState(homes, await readWealth(homes, NO_SETTINGS, NOW));
+    expect(state.home).toBe(70000);
+  });
+
+  it("leaves nothing without explanation when nothing is known", () => {
+    const empty = {
+      day: "2025-12-31",
+      groups: {
+        Inmuebles: 0,
+        Cuentas: 0,
+        Acciones: 0,
+        Letras: 0,
+        Vehículo: 0,
+        Previsión: 0,
+        "Otros bienes": 0,
+        Deudas: 0,
+      },
+      contributed: { Cuentas: 0, Acciones: 0, Letras: 0, Previsión: 0 },
+      loans: {
+        Inmuebles: 0,
+        Vehículo: 0,
+        "Otros bienes": 0,
+        Cuentas: 0,
+        Acciones: 0,
+        Letras: 0,
+        Previsión: 0,
+      },
+      assets: 0,
+      total: 0,
+    };
+    const moved = {
+      income: 0,
+      outflow: 0,
+      extraordinaryIncome: 0,
+      extraordinaryExpenses: 0,
+      own: 0,
+    };
+    const after = { ...empty, day: NOW, groups: { ...empty.groups, Cuentas: 12 }, total: 12 };
+    expect(causesOf(empty, after, moved).rest).toBe(12);
+  });
+
+  it("works out what was won for each euro there was", () => {
+    const [from, to] = ["2025-12-31", "2026-12-31"];
+    expect(returnOn(10, 100, [], from, to)).toBeCloseTo(0.1);
+    // Half of the year with 100 more is like 50 more all the year.
+    const half = [{ day: "2026-07-02", amount: 100 }];
+    expect(returnOn(15, 100, half, from, to)).toBeCloseTo(0.1, 3);
+    expect(returnOn(5, 0, [], from, to)).toBeUndefined();
   });
 });

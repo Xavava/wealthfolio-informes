@@ -1,5 +1,5 @@
 import type { Color } from "pdf-lib";
-import { number } from "../lib/format";
+import { euros, number, whole } from "../lib/format";
 import { sum } from "../lib/settings";
 import { INK, LEFT, MUTED, hex, mm, type Sheet } from "./sheet";
 
@@ -26,7 +26,10 @@ export function axisFor(highest: number): { top: number; step: number } {
   return { top: Math.ceil(highest / step - 1e-9) * step, step };
 }
 
-/** Columns with their axis. With `stacked`, the values of each group pile up. */
+/**
+ * Columns with their axis. With `stacked`, the values of each group pile up and the
+ * negative ones do not show; side by side, they go below zero.
+ */
 export function columnChart(
   sheet: Sheet,
   data: Columns[],
@@ -34,19 +37,23 @@ export function columnChart(
   { height, stacked = false }: { height: number; stacked?: boolean },
 ): void {
   const positive = (values: number[]) => values.map((value) => Math.max(0, value));
-  const { top, step } = axisFor(
-    Math.max(
-      ...data.map(({ values }) =>
-        stacked ? sum(positive(values)) : Math.max(...positive(values)),
-      ),
-    ),
+  const highest = Math.max(
+    ...data.map(({ values }) => (stacked ? sum(positive(values)) : Math.max(...positive(values)))),
   );
+  const lowest = stacked ? 0 : Math.max(0, ...data.flatMap(({ values }) => values.map((v) => -v)));
+  const { step } = axisFor(Math.max(highest, lowest));
+  const lines = (value: number) => Math.ceil(value / step - 1e-9);
+  const below = lines(lowest);
+  const above = Math.max(lines(highest), below ? 0 : 1);
+  const scale = height / ((above + below) * step);
   const left = LEFT + LABELS;
   const width = sheet.content - LABELS;
-  const base = sheet.y - height;
-  for (let value = 0; value <= top + 1e-9; value += step) {
-    const y = base + (height * value) / top;
-    sheet.line(y, value === 0 ? MUTED : undefined, value === 0 ? 0.6 : 0.5, left, left + width);
+  const floor = sheet.y - height;
+  const base = floor + below * step * scale;
+  for (let line = -below; line <= above; line += 1) {
+    const value = line * step;
+    const y = base + value * scale;
+    sheet.line(y, line === 0 ? MUTED : undefined, line === 0 ? 0.6 : 0.5, left, left + width);
     sheet.text(left - mm(1.5), y - 2.5, number(value, step < 1 ? 1 : 0), {
       size: 7.5,
       color: MUTED,
@@ -63,7 +70,7 @@ export function columnChart(
     const center = left + band * (index + 0.5);
     let end = base;
     if (stacked) {
-      const heights = positive(values).map((value) => (height * value) / top);
+      const heights = positive(values).map((value) => value * scale);
       const last = heights.findLastIndex((part) => part > 0.35);
       heights.forEach((part, at) => {
         if (part <= 0.35) return;
@@ -74,18 +81,19 @@ export function columnChart(
       });
     } else {
       const start = center - (column * count + gap * (count - 1)) / 2;
-      positive(values).forEach((value, at) => {
-        const part = (height * value) / top;
-        sheet.column(start + at * (column + gap), base, column, part, colors[at]);
-        end = Math.max(end, base + part);
+      values.forEach((value, at) => {
+        const x = start + at * (column + gap);
+        if (value < 0) sheet.rectangle(x, base + value * scale, column, -value * scale, OUTFLOW);
+        else sheet.column(x, base, column, value * scale, colors[at]);
+        end = Math.max(end, base + value * scale);
       });
     }
     if (caption) {
       sheet.text(center, end + mm(1.2), caption, { size, bold: true, align: "center" });
     }
-    sheet.text(center, base - mm(4), label, { size, color: MUTED, align: "center" });
+    sheet.text(center, floor - mm(4), label, { size, color: MUTED, align: "center" });
   });
-  sheet.y = base - mm(12);
+  sheet.y = floor - mm(12);
 }
 
 /** One bar split into its parts, each with its share when there is room for it. */
@@ -109,4 +117,129 @@ export function segmentedBar(
     x += part + gap;
   }
   sheet.y -= mm(8);
+}
+
+export interface SignedRow {
+  name: string;
+  value: number;
+  /** In grey, after the figure. */
+  note?: string;
+}
+
+/** What adds and what takes away, at both sides of zero, with the total below. */
+export function signedBars(
+  sheet: Sheet,
+  title: string,
+  rows: SignedRow[],
+  total: SignedRow,
+  { note, up, down }: { note?: string; up: Color; down: Color },
+): void {
+  const size = 8.5;
+  const rowHeight = mm(5.6);
+  const noted = rows.some((row) => row.note);
+  const left = LEFT + mm(58);
+  const width = noted ? mm(34) : mm(80);
+  const amounts = noted ? left + width + mm(25) : sheet.right;
+  const notes = amounts + mm(4);
+  const highest = Math.max(0, ...rows.map(({ value }) => value));
+  const lowest = Math.max(0, ...rows.map(({ value }) => -value));
+  const scale = width / (highest + lowest || 1);
+  const zero = left + lowest * scale;
+
+  sheet.heading(title, (rows.length + 1) * rowHeight, note);
+  sheet.line(sheet.y + mm(3.4), INK, 0.6);
+  sheet.y -= mm(0.8);
+  for (const { name, value, note: detail } of rows) {
+    sheet.text(LEFT + 1, sheet.y, sheet.fit(name, mm(56), size), { size });
+    const part = Math.max(Math.abs(value) * scale, 0.8);
+    sheet.rectangle(
+      value >= 0 ? zero : zero - part,
+      sheet.y - mm(0.5),
+      part,
+      mm(3.3),
+      value >= 0 ? up : down,
+    );
+    sheet.text(amounts - 1, sheet.y, euros(value, true), { size, align: "right" });
+    if (detail) {
+      const shown = sheet.fit(detail, sheet.right - notes, 7.7);
+      sheet.text(notes, sheet.y, shown, { size: 7.7, color: MUTED });
+    }
+    sheet.line(sheet.y - mm(1.8));
+    if (lowest > 0) sheet.rectangle(zero - 0.3, sheet.y - mm(1.8), 0.6, rowHeight, MUTED);
+    sheet.y -= rowHeight;
+  }
+  sheet.line(sheet.y + rowHeight - mm(1.8), INK, 0.6);
+  sheet.text(LEFT + 1, sheet.y, total.name, { size, bold: true });
+  sheet.text(amounts - 1, sheet.y, euros(total.value, true), { size, bold: true, align: "right" });
+  sheet.y -= rowHeight + mm(3.4);
+}
+
+/** From white to the colour of spending, to see at a glance the highest of each row. */
+const shade = (share: number): Color => {
+  const channels = [247, 160, 110].map((channel) =>
+    Math.round(255 + (channel - 255) * share)
+      .toString(16)
+      .padStart(2, "0"),
+  );
+  return hex(`#${channels.join("")}`);
+};
+
+/** A table of amounts where each cell is darker the closer it is to the highest of its row. */
+export function shadedTable(
+  sheet: Sheet,
+  {
+    title,
+    note,
+    first,
+    columns,
+    rows,
+    totals,
+    shaded,
+  }: {
+    title: string;
+    note: string;
+    first: string;
+    columns: string[];
+    rows: { name: string; values: number[] }[];
+    totals: number[];
+    /** How many of the columns have shade: the last ones may be an average. */
+    shaded: number;
+  },
+): void {
+  const rowHeight = mm(5.1);
+  const names = mm(33);
+  const width = (sheet.content - names) / columns.length;
+  const size = Math.min(8, width / 3.9);
+  const end = (index: number) => LEFT + names + width * (index + 1) - 3;
+  const cells = (texts: string[], bold: boolean, color?: Color) =>
+    texts.forEach((text, index) =>
+      sheet.text(end(index), sheet.y, text, {
+        size,
+        bold,
+        align: "right",
+        color: color ?? (index < shaded || bold ? INK : MUTED),
+      }),
+    );
+
+  sheet.heading(title, (rows.length + 2) * rowHeight, note);
+  sheet.text(LEFT + 1, sheet.y, first, { size: 8, bold: true, color: MUTED });
+  cells(columns, true, MUTED);
+  sheet.line(sheet.y - mm(1.7), INK, 0.6);
+  sheet.y -= rowHeight + mm(0.4);
+  for (const { name, values } of rows) {
+    const highest = Math.max(...values.slice(0, shaded));
+    values.slice(0, shaded).forEach((value, index) => {
+      if (value < 0.5) return;
+      const x = LEFT + names + width * index;
+      const color = shade((value / highest) ** 1.4);
+      sheet.rectangle(x + 1, sheet.y - mm(1.5), width - 1, rowHeight - 1, color);
+    });
+    sheet.text(LEFT + 1, sheet.y, sheet.fit(name, names - 4, 8), { size: 8 });
+    cells(values.map(whole), false);
+    sheet.y -= rowHeight;
+  }
+  sheet.line(sheet.y + rowHeight - mm(1.6), INK, 0.6);
+  sheet.text(LEFT + 1, sheet.y, "Total", { size: 8, bold: true });
+  cells(totals.map(whole), true);
+  sheet.y -= rowHeight + mm(3.4);
 }

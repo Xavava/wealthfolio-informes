@@ -1,4 +1,4 @@
-import type { Day } from "./dates";
+import { daysBetween, type Day } from "./dates";
 
 /** A value known on a day: what Wealthfolio keeps as the price of a house or a loan. */
 export interface KnownValue {
@@ -20,8 +20,6 @@ export const valueOn = (values: KnownValue[], day: Day): KnownValue | undefined 
 
 const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const parsed = (value: unknown): unknown => (typeof value === "string" ? JSON.parse(value) : value);
-const utc = (day: Day) => Date.parse(`${day}T00:00:00Z`);
-const daysBetween = (from: Day, to: Day) => (utc(to) - utc(from)) / 86_400_000;
 
 /** The same day in another month, or the last one of a shorter month. */
 function addMonths(day: Day, months: number): Day {

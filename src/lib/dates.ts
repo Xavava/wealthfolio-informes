@@ -21,6 +21,10 @@ export function addDays(day: Day, days: number): Day {
   return toDay(new Date(year, month - 1, date + days));
 }
 
+/** The days from one to another. */
+export const daysBetween = (from: Day, to: Day): number =>
+  Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
 /** The same day one year earlier; 29 February becomes the 28th. */
 export function yearBefore(day: Day): Day {
   const previous = yearOf(day) - 1;
@@ -59,9 +63,12 @@ const MONTHS = [
 ];
 export const MONTHS_SHORT = MONTHS.map((month) => month.slice(0, 3));
 
+/** 31 de diciembre */
+export const dayAndMonth = (day: Day): string =>
+  `${Number(day.slice(8))} de ${MONTHS[monthIndex(day)]}`;
+
 /** 31 de diciembre de 2026 */
-export const longDate = (day: Day): string =>
-  `${Number(day.slice(8))} de ${MONTHS[monthIndex(day)]} de ${day.slice(0, 4)}`;
+export const longDate = (day: Day): string => `${dayAndMonth(day)} de ${day.slice(0, 4)}`;
 
 export type Period =
   | "this-month"
