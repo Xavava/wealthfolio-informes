@@ -1,11 +1,16 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { ALL, NONE, NO_FILTERS, choose } from "../lib/filters";
+import { NOTHING as NO_ORIGIN } from "../lib/pension";
 import { COLUMNS, NO_SETTINGS, type ColumnId } from "../lib/settings";
+import { readShares } from "../lib/shares";
 import { readStatement } from "../lib/statement";
 import { account, activity, category, fakeHost } from "../test/fakeHost";
-import { axisFor } from "./charts";
+import { axisFor, ticksFor } from "./charts";
 import { evolutionPdf } from "./evolution";
+import { goodsPdf } from "./goods";
+import { pensionPdf } from "./pension";
+import { sharesPdf } from "./shares";
 import { financialStatePdf } from "./state";
 import { statementPdf, type StatementOptions } from "./statement";
 import { yearPdf } from "./year";
@@ -53,6 +58,7 @@ const expense = (amount: number) => ({
   day: "2025-05-05",
   amount,
   payee: "",
+  payeeId: "",
   text: "Taller · Compra con tarjeta",
   parts: [],
   unlinked: false,
@@ -69,6 +75,76 @@ describe("axis", () => {
       expect(top).toBeGreaterThanOrEqual(highest);
       expect(top / step).toBeLessThanOrEqual(5.001);
     }
+  });
+});
+
+describe("days of a line", () => {
+  it("writes years in a long one and months in a short one", () => {
+    const labels = (from: string) => ticksFor(from, NOW).map(({ label }) => label);
+    expect(labels("2022-03-01")).toEqual(["2023", "2024", "2025", "2026"]);
+    expect(labels("2000-03-01")).toHaveLength(9);
+    expect(labels("2025-09-15")).toEqual(["oct 25", "ene 26", "abr 26"]);
+    expect(labels("2026-04-15")).toEqual(["may 26", "jun 26"]);
+    expect(labels("2026-06-15")).toEqual(["15/06/2026"]);
+  });
+});
+
+describe("shares", () => {
+  const acme = { assetId: "acme", assetName: "Acme, S.A.", accountName: "Cartera" };
+  const portfolio = account("valores", "Cartera", "SECURITIES");
+  const draw = async (activities: ReturnType<typeof activity>[], quotes: Record<string, number>) =>
+    sharesPdf(
+      await readShares(
+        fakeHost({ accounts: [portfolio], activities, quotes: { acme: quotes } }),
+        NO_SETTINGS,
+        NOW,
+      ),
+    );
+
+  it("takes a page for all of them and another for each one", async () => {
+    const bought = activity("valores", "BUY", "2024-02-03T10:00:00Z", 100, {
+      ...acme,
+      quantity: "10",
+      unitPrice: "10",
+    });
+    expect(await pages(await draw([bought], { "2026-06-29": 12 }))).toBe(2);
+    const paid = activity("valores", "DIVIDEND", "2025-02-03T10:00:00Z", 8, { ...acme, tax: "2" });
+    const sold = activity("valores", "SELL", "2025-03-03T10:00:00Z", 60, {
+      ...acme,
+      quantity: "5",
+      unitPrice: "12",
+    });
+    expect(await pages(await draw([bought, paid, sold], { "2024-02-03": 10, "2026-06-29": 12 }))).toBe(2);
+  });
+
+  it("draws one bought today", async () => {
+    const bought = activity("valores", "BUY", `${NOW}T10:00:00Z`, 0, { ...acme, quantity: "1" });
+    expect(await pages(await draw([bought], { [NOW]: 12 }))).toBe(2);
+  });
+});
+
+describe("pension", () => {
+  it("fits in a page, also when some money was taken out", async () => {
+    const origin = { before: 0, company: 100, me: 20, earned: -5, taken: -10 };
+    const year = { day: NOW, value: 105, moved: origin, until: origin, yield: -0.04, units: 10 };
+    const unit = { price: { day: NOW, value: 10.5 }, paid: 11 };
+    const products = ["Plan", "Otro"].map((name) => ({ name, years: [year], last: NOW, unit }));
+    expect(await pages(await pensionPdf({ now: NOW, products }))).toBe(1);
+    const nothing = { ...year, value: 0, moved: NO_ORIGIN, until: NO_ORIGIN, yield: undefined };
+    const empty = [{ name: "Plan", years: [nothing], last: NOW }];
+    expect(await pages(await pensionPdf({ now: NOW, products: empty }))).toBe(1);
+  });
+});
+
+describe("goods", () => {
+  it("draws them with what they cost, and without it", async () => {
+    const good = { id: "coche", group: "Vehículo" as const, name: "Coche", day: NOW, value: 8000 };
+    expect(await pages(await goodsPdf({ now: NOW, goods: [good], costs: [], apart: [] }))).toBe(1);
+    const car = { ...good, bought: "2024-06-30", price: 10000 };
+    const rows = [{ name: "Gasolina", years: [0, 900, -20], monthly: 70 }];
+    const cost = { good: car, years: [2024, 2025, 2026], rows, monthly: 70, since: { spent: 880, months: 24 } };
+    const report = { now: NOW, goods: [car], costs: [cost], apart: [expense(5000)] };
+    expect(await pages(await goodsPdf(report))).toBe(1);
   });
 });
 

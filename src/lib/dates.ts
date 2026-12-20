@@ -55,6 +55,8 @@ export function monthsUntil(to: Day): { from: Day; to: Day }[] {
 
 /** 31/12/2026 */
 export const shortDate = (day: Day): string => day.split("-").reverse().join("/");
+/** 2026.12.20: in the name of a file, so that they sort by date. */
+export const fileDate = (day: Day): string => day.replaceAll("-", ".");
 
 const MONTHS = [
   "enero",

@@ -1,5 +1,6 @@
 import type { Causes } from "../lib/causes";
 import { shortDate, type Day } from "../lib/dates";
+import { euros } from "../lib/format";
 import { sum } from "../lib/settings";
 import type { SignedRow } from "./charts";
 import { Sheet, type Table } from "./sheet";
@@ -12,10 +13,8 @@ export function block(sheet: Sheet, title: string, table: Table, note?: string):
   sheet.table(table);
 }
 
-export const optional = (
-  value: number | undefined,
-  format: (value: number) => string,
-): string => (value == null ? "" : format(value));
+export const optional = <T>(value: T | undefined, format: (value: T) => string): string =>
+  value == null ? "" : format(value);
 
 /** The total of a column, or nothing when some of its rows have no figure. */
 export function columnTotal<T>(
@@ -33,6 +32,12 @@ export const list = (items: string[]): string => listed.format(items);
 
 /** «05/02/2027 y 09/04/2027», each one once. */
 export const days = (items: Day[]): string => list([...new Set(items)].sort().map(shortDate));
+
+/** The company's form says nothing here: «Acme, S.A.» is «Acme». */
+export const shortName = (name: string): string => name.replace(/,? S\.?A\.?U?\.?$/, "");
+
+/** An amount, or nothing instead of a zero. */
+export const some = (value: number): string => (isNothing(value) ? "" : euros(value));
 
 const CAUSES: [keyof Causes, string][] = [
   ["saved", "Lo que he ahorrado"],

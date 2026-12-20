@@ -12,7 +12,7 @@ import {
   CardTitle,
   Input,
 } from "@wealthfolio/ui";
-import { periodRange, shortDate, today, type Period } from "../lib/dates";
+import { fileDate, periodRange, shortDate, today, type Period } from "../lib/dates";
 import {
   ALL,
   NONE,
@@ -158,7 +158,8 @@ export function StatementsTab({
         statement!.accounts.length === 1
           ? statement!.accounts[0].account.name
           : `${statement!.accounts.length} cuentas`;
-      await save(pdf, `Extracto ${who} ${statement!.from} a ${statement!.to}`);
+      const [first, last] = [statement!.from, statement!.to].map(fileDate);
+      await save(pdf, `Extracto ${who} ${first} a ${last}`);
     });
 
   const filterList = (

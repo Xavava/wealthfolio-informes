@@ -1,5 +1,7 @@
 import type { Color } from "pdf-lib";
+import { MONTHS_SHORT, addMonths, daysBetween, monthIndex, shortDate, yearOf, yearStart, type Day } from "../lib/dates";
 import { euros, number, whole } from "../lib/format";
+import type { KnownValue } from "../lib/loans";
 import { sum } from "../lib/settings";
 import { INK, LEFT, MUTED, hex, mm, type Sheet } from "./sheet";
 
@@ -93,6 +95,73 @@ export function columnChart(
     }
     sheet.text(center, floor - mm(4), label, { size, color: MUTED, align: "center" });
   });
+  sheet.y = floor - mm(12);
+}
+
+/** The days to write below a line: some years, or some months when it is short. */
+export function ticksFor(from: Day, to: Day): { day: Day; label: string }[] {
+  const years = daysBetween(from, to) / 365.25;
+  const ticks: { day: Day; label: string }[] = [];
+  if (years > 2) {
+    const step = Math.ceil(years / 12);
+    for (let year = yearOf(from) + 1; year <= yearOf(to); year += step) {
+      ticks.push({ day: yearStart(year), label: String(year) });
+    }
+    return ticks;
+  }
+  const step = years > 0.7 ? 3 : 1;
+  for (let day = `${from.slice(0, 7)}-01`; day <= to; day = addMonths(day, 1)) {
+    if (day < from || monthIndex(day) % step) continue;
+    ticks.push({ day, label: `${MONTHS_SHORT[monthIndex(day)]} ${day.slice(2, 4)}` });
+  }
+  return ticks.length > 0 ? ticks : [{ day: from, label: shortDate(from) }];
+}
+
+/** The decimals it takes to tell one line of the axis from the next. */
+const decimalsOf = (step: number) => String(Number(step.toFixed(4))).split(".")[1]?.length ?? 0;
+
+/** More points than these only make the file bigger. */
+const MOST_POINTS = 400;
+
+/** A value over time, with some days marked on it and an average across. */
+export function lineChart(
+  sheet: Sheet,
+  values: KnownValue[],
+  marks: (KnownValue & { color: Color })[],
+  average: number | undefined,
+  { to, height }: { to: Day; height: number },
+): void {
+  const highest = Math.max(average ?? 0, ...[...values, ...marks].map(({ value }) => value));
+  const { top, step } = axisFor(highest);
+  const left = LEFT + LABELS;
+  const width = sheet.content - LABELS;
+  const floor = sheet.y - height;
+  const from = values[0].day;
+  const all = daysBetween(from, to) || 1;
+  const x = (day: Day) => left + (daysBetween(from, day) / all) * width;
+  const y = (value: number) => floor + (value / top) * height;
+  for (let line = 0; line * step <= top + 1e-9; line += 1) {
+    const at = y(line * step);
+    sheet.line(at, line === 0 ? MUTED : undefined, line === 0 ? 0.6 : 0.5, left, left + width);
+    sheet.text(left - mm(1.5), at - 2.5, number(line * step, decimalsOf(step)), {
+      size: 7.5,
+      color: MUTED,
+      align: "right",
+    });
+  }
+  for (const { day, label } of ticksFor(from, to)) {
+    sheet.rectangle(x(day), floor - 3, 0.5, 3, MUTED);
+    sheet.text(x(day), floor - mm(4), label, { size: 8, color: MUTED, align: "center" });
+  }
+  if (average != null) sheet.line(y(average), MUTED, 0.8, left, left + width, [3, 2.5]);
+  const every = Math.ceil(values.length / MOST_POINTS);
+  const shown = values.filter((_, index) => index % every === 0 || index === values.length - 1);
+  sheet.path(
+    [...shown, { day: to, value: values.at(-1)!.value }].map(({ day, value }) => [x(day), y(value)]),
+    INCOME,
+    1.4,
+  );
+  for (const { day, value, color } of marks) sheet.dot(x(day), y(value), color);
   sheet.y = floor - mm(12);
 }
 
@@ -207,7 +276,7 @@ export function shadedTable(
   },
 ): void {
   const rowHeight = mm(5.1);
-  const names = mm(33);
+  const names = mm(columns.length > 12 ? 33 : 40);
   const width = (sheet.content - names) / columns.length;
   const size = Math.min(8, width / 3.9);
   const end = (index: number) => LEFT + names + width * (index + 1) - 3;
@@ -227,6 +296,7 @@ export function shadedTable(
   sheet.line(sheet.y - mm(1.7), INK, 0.6);
   sheet.y -= rowHeight + mm(0.4);
   for (const { name, values } of rows) {
+    sheet.reserve(rowHeight);
     const highest = Math.max(...values.slice(0, shaded));
     values.slice(0, shaded).forEach((value, index) => {
       if (value < 0.5) return;

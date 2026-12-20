@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Button,
   Card,
@@ -10,12 +10,18 @@ import {
 } from "@wealthfolio/ui";
 import { today, yearOf } from "../lib/dates";
 import { readEvolution } from "../lib/evolution";
+import { readGoods } from "../lib/goods";
+import { readPension } from "../lib/pension";
+import { listShares, readShares, type ListedShare } from "../lib/shares";
 import { readFinancialState, readWealth } from "../lib/wealth";
 import { readYear } from "../lib/year";
 import { evolutionPdf } from "../pdf/evolution";
+import { goodsPdf } from "../pdf/goods";
+import { pensionPdf } from "../pdf/pension";
+import { sharesPdf } from "../pdf/shares";
 import { financialStatePdf } from "../pdf/state";
 import { yearPdf } from "../pdf/year";
-import { Field, YearPicker } from "./controls";
+import { Field, TickList, YearPicker } from "./controls";
 import type { TabProps } from "./InformesPage";
 
 /** The years the charts show well; the user can ask for more. */
@@ -52,17 +58,22 @@ function Report({
   );
 }
 
-export function ReportsTab({ api, years, settings, busy, run, save }: TabProps) {
+export function ReportsTab({ api, accounts, years, settings, busy, run, save }: TabProps) {
   const [year, setYear] = useState(years[0]);
   const [since, setSince] = useState(years[Math.min(USUAL_YEARS, years.length) - 1]);
+  const [listed, setListed] = useState<ListedShare[]>();
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const waiting = busy !== undefined;
+
+  // Another group for an account may change what there is to choose from.
+  useEffect(() => setListed(undefined), [settings.groups]);
 
   const state = () =>
     run("state", async () => {
       const now = today();
       const wealth = await readWealth(api, settings, now);
       const pdf = await financialStatePdf(await readFinancialState(api, wealth));
-      await save(pdf, `Estado financiero ${now}`);
+      await save(pdf, "Estado financiero");
     });
   const summary = () =>
     run("year", async () => {
@@ -77,6 +88,35 @@ export function ReportsTab({ api, years, settings, busy, run, save }: TabProps) 
       const pdf = await evolutionPdf(await readEvolution(api, wealth, since));
       await save(pdf, `Evolución financiera ${since}-${yearOf(now)}`);
     });
+
+  const list = () =>
+    run("list", async () => {
+      const found = await listShares(api, accounts, settings, today());
+      setListed(found);
+      setChosen(new Set(found.filter(({ held }) => held).map(({ asset }) => asset)));
+    });
+  const shares = () =>
+    run("shares", async () => {
+      const now = today();
+      const pdf = await sharesPdf(await readShares(api, settings, now, listed && chosen));
+      await save(pdf, "Acciones");
+    });
+  const pension = () =>
+    run("pension", async () => {
+      const now = today();
+      const pdf = await pensionPdf(await readPension(api, settings, now));
+      await save(pdf, "Previsión y ahorro de empresa");
+    });
+  const goods = () =>
+    run("goods", async () => {
+      const now = today();
+      const pdf = await goodsPdf(await readGoods(api, settings, now));
+      await save(pdf, "Viviendas y vehículos");
+    });
+  const tick = (assets: string[], ticked: boolean) => {
+    const rest = [...chosen].filter((asset) => !assets.includes(asset));
+    setChosen(new Set(ticked ? [...rest, ...assets] : rest));
+  };
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -109,6 +149,47 @@ export function ReportsTab({ api, years, settings, busy, run, save }: TabProps) 
           {(id) => <YearPicker id={id} years={years} value={since} onChange={setSince} />}
         </Field>
       </Report>
+      <Report
+        title="Acciones"
+        description="Cuánto ha ganado cada valor desde el principio, sumando todas las cuentas: subida, dividendos, ventas y comisiones."
+        busy={busy === "shares"}
+        waiting={waiting}
+        onSave={() => void shares()}
+      >
+        {listed ? (
+          <TickList
+            title="Valores"
+            ticks={listed.map(({ asset, name, held }) => ({
+              value: asset,
+              label: held ? name : `${name} (ya no quedan)`,
+            }))}
+            isTicked={(asset) => chosen.has(asset)}
+            onTick={tick}
+            onAll={(ticked) => tick(listed.map(({ asset }) => asset), ticked)}
+          />
+        ) : (
+          <div className="space-y-2">
+            <p className="text-muted-foreground text-sm">Salen todos los que tienes ahora.</p>
+            <Button variant="outline" disabled={waiting} onClick={() => void list()}>
+              {busy === "list" ? "Buscando…" : "Elegir otros"}
+            </Button>
+          </div>
+        )}
+      </Report>
+      <Report
+        title="Previsión y ahorro de empresa"
+        description="Cuánto hay en tu plan de pensiones y en otros ahorros, quién lo ha puesto y cuánto ha ganado."
+        busy={busy === "pension"}
+        waiting={waiting}
+        onSave={() => void pension()}
+      />
+      <Report
+        title="Viviendas y vehículos"
+        description="Lo que valen frente a lo que costaron, y lo que cuesta cada uno al año y al mes."
+        busy={busy === "goods"}
+        waiting={waiting}
+        onSave={() => void goods()}
+      />
     </div>
   );
 }

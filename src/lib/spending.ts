@@ -1,5 +1,6 @@
 import type { SpendCategory, SpendingReport } from "@wealthfolio/addon-sdk";
 import { dayEnd, dayStart, localDay, monthIndex, type Day } from "./dates";
+import { splitCategory } from "./filters";
 import { mapLimited, readDetails, type ReportsHost } from "./host";
 import { extraordinaryIn, sum, type Extraordinary, type Settings } from "./settings";
 
@@ -16,6 +17,7 @@ export interface Expense {
   amount: number;
   /** Empty when Wealthfolio has none. */
   payee: string;
+  payeeId: string;
   text: string;
   /** One for each category it is shared out among, or none without a category. */
   parts: { categoryId: string; amount: number }[];
@@ -54,6 +56,7 @@ export async function readExpenses(
         day: localDay(item.activityDate),
         amount,
         payee: item.payee?.name ?? "",
+        payeeId: item.payee?.id ?? "",
         text: item.description || item.notes || "",
         parts: splits.length
           ? splits.map((part) => ({
@@ -79,6 +82,20 @@ export async function readExpenses(
     ids: new Set(items.map(({ id }) => id)),
     accounts: new Set(items.map(({ accountId }) => accountId)),
   };
+}
+
+/** Who has been paid in those days, in alphabetical order, and how many times. */
+export async function readPayees(
+  host: ReportsHost,
+  accountIds: string[],
+  range: Range,
+): Promise<{ id: string; name: string; count: number }[]> {
+  const { expenses } = await readExpenses(host, accountIds, range);
+  const payees = new Map<string, { id: string; name: string; count: number }>();
+  for (const { payeeId: id, payee: name } of expenses) {
+    if (id) payees.set(id, { id, name, count: (payees.get(id)?.count ?? 0) + 1 });
+  }
+  return [...payees.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
 /**
@@ -171,9 +188,13 @@ export const total = (items: { amount: number }[]): number =>
 export const isWhole = ({ byDay }: Period): boolean =>
   byDay.some(({ day, outflow }) => monthIndex(day) === 0 && outflow > 0);
 
-/** The names of the top categories of the expenses, in alphabetical order. */
-export const expenseCategories = (categories: SpendCategory[]): string[] =>
+/** The categories of the expenses, each one after the one it hangs from. */
+export const expenseCategories = (categories: SpendCategory[]): SpendCategory[] =>
   categories
-    .filter(({ taxonomyId, path }) => taxonomyId === SPENDING && !path.includes(" / "))
-    .map(({ name }) => name)
-    .sort((a, b) => a.localeCompare(b, "es"));
+    .filter(({ taxonomyId }) => taxonomyId === SPENDING)
+    .sort((a, b) => {
+      const [[root, rest], [otherRoot, otherRest]] = [a, b].map(({ path }) => splitCategory(path));
+      return root.localeCompare(otherRoot, "es") || rest.localeCompare(otherRest, "es");
+    });
+
+export const isTop = ({ path }: SpendCategory): boolean => !path.includes(" / ");

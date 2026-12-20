@@ -1,4 +1,4 @@
-import { euros } from "./format";
+import { euros, plain } from "./format";
 import { KINDS, type Kind, type Move } from "./statement";
 
 /**
@@ -52,13 +52,6 @@ export function splitCategory(path: string): [string, string] {
   const [root, ...rest] = path.split(" / ");
   return [root, rest.join(" / ")];
 }
-
-/** Looks the same with or without accents and capitals. */
-const plain = (text: string) =>
-  text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
 
 export function matches(move: Move, filters: Filters): boolean {
   const amount = Math.abs(move.amount);

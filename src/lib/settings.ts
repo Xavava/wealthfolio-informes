@@ -24,6 +24,20 @@ export interface Release {
   day: Day;
 }
 
+/** Who puts the money in a pension: the company, the user, or it was there before the records. */
+export const CONTRIBUTORS = {
+  company: "La empresa",
+  me: "Yo",
+  before: "Ya lo había",
+} as const;
+export type Contributor = keyof typeof CONTRIBUTORS;
+
+/** Which expenses are of a house or a vehicle: the ones of some categories or payees, by id. */
+export interface Costs {
+  categories: string[];
+  payees: string[];
+}
+
 /** The columns of a statement, in the order they go. */
 export const COLUMNS = {
   day: "Fecha",
@@ -58,6 +72,10 @@ export interface Settings {
   /** The names of the top categories that have to be paid in any case. */
   fixed: string[];
   releases: Release[];
+  /** Only the contributions the user corrected, by account and text. */
+  contributors: Record<string, Contributor>;
+  /** By the id of each house or vehicle. Empty until the user changes something. */
+  costs: Record<string, Costs>;
   columns: ColumnId[];
 }
 
@@ -67,6 +85,8 @@ export const NO_SETTINGS: Settings = {
   extraordinaryExpenses: [],
   fixed: ["Cuotas", "Impuestos y tasas", "Seguros", "Suministros", "Vivienda"],
   releases: [],
+  contributors: {},
+  costs: {},
   columns: (Object.keys(COLUMNS) as ColumnId[]).filter((column) => !EXTRA.includes(column)),
 };
 
@@ -85,11 +105,13 @@ export const saveSettings = (
 export const isCard = (account: Account): boolean => account.accountType === "CREDIT_CARD";
 export const isCash = (account: Account): boolean => account.accountType === "CASH";
 
+const PENSION = /pensi[oó]n|previsi[oó]n|jubilaci[oó]n|ahorro (de )?(empresa|grupo)/i;
+
 export function groupOf(account: Account, settings: Settings): AccountGroup | "Deudas" {
   if (isCard(account)) return "Deudas";
   const chosen = settings.groups[account.id];
   if (chosen) return chosen;
-  if (/pensi[oó]n|previsi[oó]n|jubilaci[oó]n/i.test(account.name)) return "Previsión";
+  if (PENSION.test(account.name)) return "Previsión";
   if (isCash(account)) return "Cuentas";
   return /\bletras\b/i.test(account.name) ? "Letras" : "Acciones";
 }

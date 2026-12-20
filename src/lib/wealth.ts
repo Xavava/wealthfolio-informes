@@ -47,7 +47,7 @@ export interface Snapshot {
   total: number;
 }
 
-interface Asset {
+export interface Asset {
   holding: AlternativeAssetHolding;
   group: WealthGroup;
   known: KnownValue[];
@@ -73,7 +73,7 @@ const ASSET_GROUPS: Record<string, WealthGroup> = {
   liability: "Deudas",
 };
 
-const groupOfAsset = ({ kind }: AlternativeAssetHolding): WealthGroup =>
+export const groupOfAsset = ({ kind }: AlternativeAssetHolding): WealthGroup =>
   ASSET_GROUPS[kind.toLowerCase()] ?? "Otros bienes";
 
 const isNothing = (value: number) => Math.abs(value) < 0.005;
@@ -90,31 +90,11 @@ function marketValue(holding: Holding): number {
   return Number(holding.marketValue.base);
 }
 
-export async function readWealth(
-  host: ReportsHost,
-  settings: Settings,
-  now: Day,
-): Promise<Wealth> {
-  const accounts = await readAccounts(host);
-  const cards = new Map<string, KnownValue[]>(
-    accounts.filter(isCard).map((account) => [account.id, []]),
-  );
-  const investing = accounts.filter((account) => !isCard(account) && !isCash(account));
-  const [alternatives, cardActivities, held] = await Promise.all([
-    host.alternativeAssets.getAll(),
-    readActivities(host, [...cards.keys()], { to: now }),
-    mapLimited(investing, (account) =>
-      host.portfolio.getHoldings({ type: "account", accountId: account.id }),
-    ),
-  ]);
+/** Houses, vehicles, loans and the other things with a value written down, with their past. */
+export async function readAssets(host: ReportsHost): Promise<Asset[]> {
+  const alternatives = await host.alternativeAssets.getAll();
   requireEuros(alternatives);
-
-  for (const activity of cardActivities) {
-    cards
-      .get(activity.accountId)
-      ?.push({ day: localDay(activity.date), value: cashEffect(activity, true) });
-  }
-  const assets = await mapLimited(alternatives, async (holding): Promise<Asset> => {
+  return mapLimited(alternatives, async (holding): Promise<Asset> => {
     const quotes = await host.quotes.getHistory(holding.id);
     const known = quotes
       .map(({ timestamp, close }) => ({ day: timestamp.slice(0, 10), value: Math.abs(Number(close)) }))
@@ -127,6 +107,31 @@ export async function readWealth(
       linked: linked && (groupOfAsset(linked) as AssetGroup),
     };
   });
+}
+
+export async function readWealth(
+  host: ReportsHost,
+  settings: Settings,
+  now: Day,
+): Promise<Wealth> {
+  const accounts = await readAccounts(host);
+  const cards = new Map<string, KnownValue[]>(
+    accounts.filter(isCard).map((account) => [account.id, []]),
+  );
+  const investing = accounts.filter((account) => !isCard(account) && !isCash(account));
+  const [assets, cardActivities, held] = await Promise.all([
+    readAssets(host),
+    readActivities(host, [...cards.keys()], { to: now }),
+    mapLimited(investing, (account) =>
+      host.portfolio.getHoldings({ type: "account", accountId: account.id }),
+    ),
+  ]);
+
+  for (const activity of cardActivities) {
+    cards
+      .get(activity.accountId)
+      ?.push({ day: localDay(activity.date), value: cashEffect(activity, true) });
+  }
 
   return {
     accounts,
@@ -242,6 +247,8 @@ export interface Part {
 
 /** A house, a car or any other thing with a value written down by the user. */
 export interface Good {
+  id: string;
+  group: AssetGroup;
   name: string;
   day: Day;
   value: number;
@@ -362,10 +369,33 @@ function sectorOf(holding: Holding): string | undefined {
   return name && (SECTORS[name] ?? name);
 }
 
+/** What each thing is worth on a day, from most to least. */
+export const goodsOn = (assets: Asset[], day: Day): Good[] =>
+  assets
+    .flatMap(({ holding, group, known }): Good[] => {
+      const latest = valueOn(known, day);
+      if (group === "Deudas" || !latest || isNothing(latest.value)) return [];
+      return [
+        {
+          id: holding.id,
+          group,
+          name: holding.name,
+          day: latest.day,
+          value: latest.value,
+          bought: holding.purchaseDate?.slice(0, 10),
+          price: holding.purchasePrice == null ? undefined : Number(holding.purchasePrice),
+        },
+      ];
+    })
+    .sort((a, b) => b.value - a.value);
+
 /** Nothing in Wealthfolio says which one it is, other than its name: «Vivienda habitual». */
+export const isHome = ({ group, name }: { group: WealthGroup; name: string }): boolean =>
+  group === "Inmuebles" && /habitual/i.test(name);
+
 function homeOf({ assets, now }: Wealth): number | undefined {
   const home = assets.find(
-    ({ group, holding }) => group === "Inmuebles" && /habitual/i.test(holding.name),
+    ({ group, holding }) => isHome({ group, name: holding.name }),
   );
   if (!home) return undefined;
   const loans = assets.filter(({ holding }) => holding.linkedAssetId === home.holding.id);
@@ -453,19 +483,6 @@ export async function readFinancialState(
     locked: split(shares).filter(({ day }) => day),
     bills: split(await positionsOf("Letras")),
     pensions: await positionsOf("Previsión"),
-    goods: wealth.assets
-      .filter(({ group }) => group !== "Deudas")
-      .flatMap(({ holding, known }) => {
-        const latest = valueOn(known, now);
-        if (!latest || isNothing(latest.value)) return [];
-        return {
-          name: holding.name,
-          day: latest.day,
-          value: latest.value,
-          bought: holding.purchaseDate?.slice(0, 10),
-          price: holding.purchasePrice == null ? undefined : Number(holding.purchasePrice),
-        };
-      })
-      .sort((a, b) => b.value - a.value),
+    goods: goodsOn(wealth.assets, now),
   };
 }

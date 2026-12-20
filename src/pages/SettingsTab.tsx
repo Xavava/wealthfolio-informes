@@ -1,6 +1,9 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wealthfolio/ui";
 import { ACCOUNT_GROUPS, groupOf, isCard, type AccountGroup } from "../lib/settings";
+import { isTop } from "../lib/spending";
+import { ContributorsCard } from "./ContributorsCard";
 import { Picker, TickList } from "./controls";
+import { CostsCard } from "./CostsCard";
 import { DatesCard } from "./DatesCard";
 import { ExtraordinaryCard } from "./ExtraordinaryCard";
 import type { TabProps } from "./InformesPage";
@@ -26,7 +29,7 @@ export function SettingsTab(props: TabProps) {
         <CardContent>
           <TickList
             title="Categorías"
-            ticks={categories.map((name) => ({ value: name, label: name }))}
+            ticks={categories.filter(isTop).map(({ name }) => ({ value: name, label: name }))}
             isTicked={(name) => settings.fixed.includes(name)}
             onTick={(names, ticked) => {
               const rest = settings.fixed.filter((name) => !names.includes(name));
@@ -37,12 +40,15 @@ export function SettingsTab(props: TabProps) {
       </Card>
 
       <DatesCard {...props} />
+      <CostsCard {...props} />
+      <ContributorsCard {...props} />
 
       <Card>
         <CardHeader>
           <CardTitle>Grupo de cada cuenta</CardTitle>
           <CardDescription>
-            En qué apartado del estado financiero y de la evolución va cada una.
+            En qué apartado del estado financiero y de la evolución va cada una. Los informes de
+            acciones y de previsión llevan las de su grupo.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">

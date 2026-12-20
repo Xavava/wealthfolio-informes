@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Account, HostAPI } from "@wealthfolio/addon-sdk";
+import type { Account, HostAPI, SpendCategory } from "@wealthfolio/addon-sdk";
 import {
   Alert,
   AlertDescription,
@@ -10,6 +10,8 @@ import {
   TabsTrigger,
 } from "@wealthfolio/ui";
 import { today, yearOf } from "../lib/dates";
+import { pdfName } from "../lib/format";
+import { listGoods, type NamedGood } from "../lib/goods";
 import { readAccounts, readFirstYear } from "../lib/host";
 import { loadSettings, saveSettings, type Settings } from "../lib/settings";
 import { expenseCategories } from "../lib/spending";
@@ -23,8 +25,10 @@ export interface TabProps {
   accounts: Account[];
   /** From the current one to the one with the first movement. */
   years: number[];
-  /** The top categories of the expenses. */
-  categories: string[];
+  /** The ones of the expenses. */
+  categories: SpendCategory[];
+  /** Houses and vehicles. */
+  goods: NamedGood[];
   settings: Settings;
   onSettings: (settings: Settings) => void;
   /** What is being done, if anything: the rest waits for it. */
@@ -37,7 +41,8 @@ export interface TabProps {
 interface Loaded {
   accounts: Account[];
   years: number[];
-  categories: string[];
+  categories: SpendCategory[];
+  goods: NamedGood[];
 }
 
 const errorText = (error: unknown): string =>
@@ -64,15 +69,17 @@ export function InformesPage({ api }: { api: HostAPI }) {
   useEffect(() => {
     void run("load", async () => {
       const accounts = await readAccounts(api);
-      const [firstYear, categories] = await Promise.all([
+      const [firstYear, categories, goods] = await Promise.all([
         readFirstYear(api, accounts),
         api.spending.getCategories(),
+        listGoods(api),
       ]);
       const now = yearOf(today());
       setSettings(await loadSettings(api.storage));
       setLoaded({
         accounts: [...accounts].sort((a, b) => a.name.localeCompare(b.name, "es")),
         categories: expenseCategories(categories),
+        goods,
         years: Array.from({ length: Math.max(1, now - firstYear + 1) }, (_, index) => now - index),
       });
     });
@@ -88,9 +95,8 @@ export function InformesPage({ api }: { api: HostAPI }) {
 
   const save = useCallback(
     async (pdf: Uint8Array, name: string) => {
-      const fileName = `${name.replace(/[\\/:*?"<>|]+/g, " ").trim()}.pdf`;
       // It gives false when the user closes the window without choosing a place.
-      if (await api.files.openSaveDialog(pdf, fileName)) api.toast.success("PDF guardado.");
+      if (await api.files.openSaveDialog(pdf, pdfName(name, today()))) api.toast.success("PDF guardado.");
     },
     [api],
   );

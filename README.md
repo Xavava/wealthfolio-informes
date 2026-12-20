@@ -1,6 +1,6 @@
 # Informes para Wealthfolio
 
-Add-on de [Wealthfolio](https://wealthfolio.app) que guarda en PDF, para imprimir o archivar, tres
+Add-on de [Wealthfolio](https://wealthfolio.app) que guarda en PDF, para imprimir o archivar, seis
 informes y extractos de movimientos a tu medida. Solo lee: no cambia nada en Wealthfolio y no usa la
 red.
 
@@ -8,11 +8,17 @@ Hecho para Wealthfolio 3.14.0 o superior y para datos en euros.
 
 ## Informes
 
-| Informe                  | Qué lleva                                                                                                                                                                                                    |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Estado financiero**    | Qué tienes hoy y cuándo puedes usarlo, cuántos meses de gasto cubren tus cuentas, por qué ha cambiado tu patrimonio en el año y las próximas fechas; detrás, el detalle de cada cosa                         |
-| **Resumen anual**        | En qué has gastado, qué ha cambiado frente al año anterior y a la media de tres, los gastos fijos y los variables, los mayores, adónde ha ido el ahorro y lo que han dado las inversiones; detrás, los meses |
-| **Evolución financiera** | De dónde viene el cambio de tu patrimonio cada año, qué parte de los ingresos has ahorrado, cuánto han ganado las inversiones y en qué has gastado                                                           |
+| Informe                           | Qué lleva                                                                                                                                                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Estado financiero**             | Qué tienes hoy y cuándo puedes usarlo, cuántos meses de gasto cubren tus cuentas, por qué ha cambiado tu patrimonio en el año y las próximas fechas; detrás, el detalle de cada cosa                                                 |
+| **Resumen anual**                 | En qué has gastado, qué ha cambiado frente al año anterior y a la media de tres, los gastos fijos y los variables, los mayores, adónde ha ido el ahorro y lo que han dado las inversiones; detrás, los meses                         |
+| **Evolución financiera**          | De dónde viene el cambio de tu patrimonio cada año, qué parte de los ingresos has ahorrado, cuánto han ganado las inversiones y en qué has gastado                                                                                   |
+| **Acciones**                      | Cuánto ha ganado cada valor desde el principio, sumando todas las cuentas por las que ha pasado: subida, dividendos, ventas, comisiones e impuestos; detrás, una hoja de cada uno con su precio, tus compras y todos sus movimientos |
+| **Previsión y ahorro de empresa** | Cuánto hay en tu plan de pensiones y en otros ahorros, cuánto ha puesto la empresa, cuánto tú y cuánto ha ganado cada año                                                                                                            |
+| **Viviendas y vehículos**         | Lo que valen frente a lo que costaron, y lo que cuesta cada uno cada año y al mes                                                                                                                                                    |
+
+En «Acciones» salen los valores que tienes ahora. Con «Elegir otros» puedes quitar alguno o añadir los
+que ya vendiste.
 
 ## Extractos
 
@@ -43,8 +49,17 @@ Los números de tarjeta y de cuenta que vienen en el texto del banco salen tapad
 - **Acciones bloqueadas y vencimiento de las Letras**: cuántas y hasta qué día, para que salgan en el
   estado financiero. Cuando llega el día se quitan solas, así que al renovar unas Letras hay que
   apuntar su nuevo vencimiento.
+- **Gastos de cada vivienda y vehículo**: cuáles salen en su informe, por categoría o por
+  beneficiario. Si un gasto encaja por los dos, cuenta el beneficiario. Cada categoría y cada
+  beneficiario solo pueden ser de uno. Al principio, los habituales de una casa van a la vivienda
+  habitual, o a la única que haya, y los de un coche al único vehículo.
+- **Quién pone cada aportación**: la empresa, tú, o si el dinero ya estaba antes de empezar a
+  apuntarlo. Al principio lo deduce del concepto: «promotor» y «empresa» son de la empresa,
+  «inicial» es lo que ya había, y lo demás, tuyo. Las que se repiten con otra fecha o importe se
+  contestan de una vez.
 - **Grupo de cada cuenta**: en qué apartado va cada una (Cuentas, Acciones, Letras o Previsión). Al
-  principio lo deduce del tipo de cuenta y de su nombre.
+  principio lo deduce del tipo de cuenta y de su nombre. Los informes de acciones y de previsión
+  llevan las de su grupo.
 
 Se guardan en el propio add-on.
 
@@ -70,6 +85,22 @@ Se guardan en el propio add-on.
 - Lo que han ganado las inversiones es lo que ha subido su valor menos lo que se ha puesto en ellas.
   La rentabilidad de las acciones divide eso entre lo que había de media en el año, contando la fecha
   de cada aportación.
+- La ganancia de una acción es lo que valen las que quedan menos lo que costaron, más lo ganado o
+  perdido al vender, más los dividendos que han llegado, menos las comisiones e impuestos cobrados
+  aparte. Al vender salen primero las más antiguas, sin importar en qué cuenta estén. Los cupones de
+  un bono cuentan como dividendos.
+- Los dividendos cobrados en acciones cuentan como dividendo y como coste. Una devolución de capital
+  baja el coste. Un traspaso vinculado entre dos carteras no cambia nada; uno sin vincular cuenta como
+  si las acciones llegaran de fuera o salieran, por lo que costaron.
+- «Al año», en las acciones, es la tasa que iguala todo lo pagado y todo lo cobrado, contando la fecha
+  de cada importe. En las viviendas y los vehículos es solo el cambio de valor.
+- Los precios son los que tiene Wealthfolio. Los antiguos pueden venir ajustados por lo que la empresa
+  ha repartido después, y por eso una compra de hace años puede quedar por encima de la línea.
+- Si los movimientos de una acción no dan los títulos que Wealthfolio dice que hay, el informe avisa.
+- Lo que ha ganado un producto de previsión es su valor menos lo que se ha puesto y más lo que se ha
+  sacado. Su rentabilidad se calcula como la de las acciones en la evolución.
+- Lo que cuesta una vivienda o un vehículo cuenta desde el día en que se compró, sin los gastos
+  marcados como extraordinarios. «Al mes» es la media de los últimos doce meses.
 - La vivienda habitual se reconoce por su nombre: tiene que llevar la palabra «habitual».
 - Los meses de gasto cubiertos son el saldo de las cuentas entre el gasto medio de los últimos doce
   meses, sin los extraordinarios.
@@ -92,11 +123,13 @@ Todos son para leer, salvo el de guardar el PDF, que abre siempre la ventana de 
 - `portfolio.getHoldings`: tus acciones, tus Letras y tus productos de previsión.
 - `portfolio.getHistoricalValuations`: el saldo de cada cuenta en una fecha, y lo que se ha puesto en
   ella.
-- `alternative-assets.getAll` y `quotes.getHistory`: inmuebles, vehículo y préstamos, con sus
-  valoraciones pasadas.
+- `alternative-assets.getAll`: inmuebles, vehículos y préstamos.
+- `quotes.getHistory`: sus valoraciones pasadas, y el precio de cada acción y de cada plan de
+  pensiones.
 - `spending.getReport` y `spending.getCategories`: ingresos y gastos por meses y categorías.
 - `activities.search`: los movimientos, también los de las inversiones.
 - `activities.getTransferPair`: saber qué traspasos son entre tus cuentas, y cuáles van a inversiones.
+  También los de acciones de una cartera a otra.
 - `activities.searchCashActivities`: el beneficiario y la categoría de cada movimiento, y cuánto
   cuenta como gasto. Es la única función que los da.
 - `files.openSaveDialog`: guardar el PDF donde elijas.

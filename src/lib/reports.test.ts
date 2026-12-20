@@ -69,6 +69,8 @@ describe("settings", () => {
       extraordinaryExpenses: [{ id: "b", day: "2026-01-02", amount: 7 }],
       fixed: ["Vivienda"],
       releases: [{ asset: "Acme", name: "Acme", quantity: 4, day: "2030-04-01" }],
+      contributors: { "plan aportacion": "company" as const },
+      costs: { piso: { categories: ["casa"], payees: ["luz"] } },
       columns: ["day" as const, "payee" as const],
     };
     await saveSettings(storage, settings);
@@ -171,8 +173,8 @@ describe("wealth", () => {
     expect(state.locked).toEqual([]);
     expect(state.bills).toEqual([{ name: "Letras", day: undefined, quantity: 3, value: 3000 }]);
     expect(state.goods).toEqual([
-      { name: "Casa", day: "2026-06-30", value: 250000, bought: "2010-05-01", price: 150000 },
-      { name: "Coche", day: "2026-06-01", value: 9000, bought: undefined, price: undefined },
+      { id: "Casa", group: "Inmuebles", name: "Casa", day: "2026-06-30", value: 250000, bought: "2010-05-01", price: 150000 },
+      { id: "Coche", group: "Vehículo", name: "Coche", day: "2026-06-01", value: 9000, bought: undefined, price: undefined },
     ]);
   });
 

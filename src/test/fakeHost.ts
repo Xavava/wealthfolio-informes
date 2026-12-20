@@ -40,7 +40,9 @@ export function activity(
     unitPrice: null,
     fee: null,
     tax: null,
+    assetId: "",
     assetSymbol: "",
+    currency: "EUR",
     ...extra,
   } as unknown as ActivityDetails;
 }
@@ -178,6 +180,7 @@ export function fakeHost(partial: Partial<World>): ReportsHost {
         Object.entries(world.quotes[assetId] ?? {}).map(([day, close]) => ({
           timestamp: `${day}T00:00:00Z`,
           close,
+          currency: "EUR",
         })) as never,
     },
     spending: {

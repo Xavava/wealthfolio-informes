@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, dayEnd, dayStart, localDay, longDate, periodRange, yearBefore } from "./dates";
-import { euros, maskNumbers, number, percent, quantity, whole } from "./format";
+import { euros, maskNumbers, number, pdfName, percent, quantity, whole } from "./format";
 import { loanBalance } from "./loans";
 
 describe("format", () => {
@@ -20,6 +20,13 @@ describe("format", () => {
     expect(percent(0.256)).toBe("25,6 %");
     expect(percent(1 / 0)).toBe("");
     expect(percent(0 / 0)).toBe("");
+  });
+
+  it("starts the name of a file with the day, so that they sort by date", () => {
+    expect(pdfName("Evolución financiera 2022-2026", "2026-03-09")).toBe(
+      "2026.03.09 Evolución financiera 2022-2026.pdf",
+    );
+    expect(pdfName("Extracto Cuenta: A/B", "2026-03-09")).toBe("2026.03.09 Extracto Cuenta A B.pdf");
   });
 
   it("shows as many decimals as a quantity has", () => {

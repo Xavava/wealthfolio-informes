@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0] - 2026-12-20
+
+- Informe nuevo, «Acciones»: cuánto ha ganado cada valor desde el principio, sumando todas las cuentas
+  por las que ha pasado, con sus dividendos, comisiones e impuestos, y una hoja de cada uno con su
+  precio y tus compras. Se puede elegir qué valores salen, también los que ya vendiste.
+- Informe nuevo, «Previsión y ahorro de empresa»: cuánto ha puesto la empresa, cuánto tú y cuánto ha
+  ganado.
+- Informe nuevo, «Viviendas y vehículos»: lo que valen frente a lo que costaron, y lo que cuesta cada
+  uno cada año y al mes.
+- Ajustes: qué gastos son de cada vivienda y vehículo, por categoría o por beneficiario, y quién pone
+  cada aportación.
+- Una cuenta con «ahorro empresa» o «ahorro grupo» en el nombre va al grupo Previsión mientras no
+  elijas otro.
+- El nombre de cada PDF empieza por la fecha en que se saca: «2026.12.20 Acciones».
+- No pide ningún permiso nuevo.
+
 ## [0.4.3] - 2026-12-20
 
 - Extractos: se pueden elegir los mismos periodos que en los análisis de Wealthfolio, desde «Último

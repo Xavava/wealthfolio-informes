@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wealthfolio/ui";
+import { plain } from "../lib/format";
 
 export function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
   const id = useId();
@@ -85,12 +86,6 @@ export interface Tick {
   /** What it ticks, when it stands for several. */
   values?: string[];
 }
-
-const plain = (text: string) =>
-  text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
 
 /** Enough boxes to need a search. */
 const MANY = 20;

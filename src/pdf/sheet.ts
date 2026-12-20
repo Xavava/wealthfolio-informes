@@ -218,7 +218,7 @@ export class Sheet {
     const notes = items.some(({ note }) => note);
     items.forEach(({ label, value, note }, index) => {
       const x = LEFT + index * width;
-      this.text(x, this.y, label, { color: MUTED });
+      this.text(x, this.y, this.fit(label, width - 4, 8.5), { color: MUTED });
       this.text(x, this.y - mm(6.5), value, { size, bold: true });
       if (note) {
         const shown = this.fit(note, width - 4, 8);
@@ -230,8 +230,29 @@ export class Sheet {
 
   // ------------------------------------------------------------------ shapes
 
-  line(y: number, color = GRID, thickness = 0.5, from = LEFT, to = this.right): void {
-    this.page.drawLine({ start: { x: from, y }, end: { x: to, y }, thickness, color });
+  line(
+    y: number,
+    color = GRID,
+    thickness = 0.5,
+    from = LEFT,
+    to = this.right,
+    dashArray?: number[],
+  ): void {
+    this.page.drawLine({ start: { x: from, y }, end: { x: to, y }, thickness, color, dashArray });
+  }
+
+  /** A line through several points. */
+  path(points: [number, number][], color: Color, thickness: number): void {
+    if (points.length < 2) return;
+    // In a path the vertical axis goes down.
+    const path = points.map(([x, y]) => `${x.toFixed(2)},${(-y).toFixed(2)}`).join(" L");
+    this.page.drawSvgPath(`M${path}`, { x: 0, y: 0, borderColor: color, borderWidth: thickness });
+  }
+
+  /** With a white edge, to tell apart the ones that are close. */
+  dot(x: number, y: number, color: Color): void {
+    this.page.drawCircle({ x, y, size: 3.9, color: hex("#ffffff") });
+    this.page.drawCircle({ x, y, size: 2.9, color });
   }
 
   rectangle(x: number, y: number, width: number, height: number, color: Color): void {

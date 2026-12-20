@@ -3,7 +3,17 @@ import { euros, number, percent, quantity } from "../lib/format";
 import { sum } from "../lib/settings";
 import type { FinancialState, Part, Position } from "../lib/wealth";
 import { INCOME, OUTFLOW, segmentedBar, signedBars } from "./charts";
-import { block, causeRows, columnTotal, days, footerFor, isNothing, list, optional } from "./common";
+import {
+  block,
+  causeRows,
+  columnTotal,
+  days,
+  footerFor,
+  isNothing,
+  list,
+  optional,
+  shortName,
+} from "./common";
 import { Sheet, hex, mm } from "./sheet";
 
 const TITLE = "Estado financiero";
@@ -265,9 +275,6 @@ function drawDetail(sheet: Sheet, state: FinancialState): void {
     ].join(" "),
   );
 }
-
-/** The company's form says nothing here: «Acme, S.A.» is «Acme». */
-const shortName = (name: string) => name.replace(/,? S\.?A\.?U?\.?$/, "");
 
 function drawShares(sheet: Sheet, shares: Position[], total: number): void {
   const cost = columnTotal(shares, (share) => share.cost);

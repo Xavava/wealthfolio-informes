@@ -1,3 +1,5 @@
+import { fileDate, type Day } from "./dates";
+
 /** Amounts in Spanish style. The PDF's fonts have no minus sign (U+2212): an en dash stands in. */
 export function number(value: number, decimals = 2, signed = false): string {
   const fixed = Math.abs(value).toFixed(decimals);
@@ -42,3 +44,14 @@ export function maskNumbers(text: string): string {
     .replace(/(?<!\d)\d{16}(\d{4})(?!\d)/g, "•••• $1")
     .replace(/(?<!\d)\d{4}([ -]?)\d{4}\1\d{4}\1(\d{4})(?!\d)/g, "•••• $2");
 }
+
+/** «2026.12.20 Acciones.pdf», without what Windows does not allow in a name. */
+export const pdfName = (name: string, day: Day): string =>
+  `${fileDate(day)} ${name.replace(/[\s\\/:*?"<>|]+/g, " ").trim()}.pdf`;
+
+/** Looks the same with or without accents and capitals. */
+export const plain = (text: string): string =>
+  text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
