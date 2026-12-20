@@ -1,10 +1,35 @@
 # Informes para Wealthfolio
 
+> **In English:** a [Wealthfolio](https://wealthfolio.app) add-on that saves six reports and custom
+> account statements as PDF files: financial state, yearly summary, evolution, shares, pensions, and
+> houses and vehicles. It only reads, and does not use the network. The interface and the reports are
+> only in Spanish, and only for data in euros.
+
 Add-on de [Wealthfolio](https://wealthfolio.app) que guarda en PDF, para imprimir o archivar, seis
 informes y extractos de movimientos a tu medida. Solo lee: no cambia nada en Wealthfolio y no usa la
 red.
 
 Hecho para Wealthfolio 3.14.0 o superior y para datos en euros.
+
+![La primera hoja de cada informe](assets/informes.png)
+
+<sub>Todas las imágenes son de datos inventados.</sub>
+
+> **Alcance.** Está hecho en español, para cuentas en euros y para lo que se usa en España, como las
+> Letras del Tesoro. No está previsto traducirlo ni adaptarlo a otros países o monedas. Los avisos de
+> errores son útiles; si necesitas una adaptación, puedes hacer tu propia copia (fork): la licencia
+> MIT lo permite.
+
+Es un proyecto personal, sin relación con Wealthfolio. Las cifras son orientativas y dependen de lo
+que tengas apuntado: no sirven como documento fiscal ni como consejo de inversión.
+
+## Instalación
+
+1. Descarga `wealthfolio-informes-addon-0.5.0.zip` de la página *Releases*.
+2. En Wealthfolio, ve a **Ajustes → Complementos**, pulsa **Instalar desde archivo** y elige el zip.
+3. Abre «Informes» en el menú y repasa la pestaña «Ajustes» antes de sacar el primero.
+
+![La pantalla del add-on](assets/pantalla.png)
 
 ## Informes
 
@@ -38,6 +63,15 @@ nombrada en la primera.
 
 Los números de tarjeta y de cuenta que vienen en el texto del banco salen tapados, menos las cuatro
 últimas cifras.
+
+![Un extracto con beneficiario, categoría y subcategoría](assets/extracto.png)
+
+<details>
+<summary>La pantalla de los extractos</summary>
+
+![Las casillas para elegir qué sale en un extracto](assets/extractos.png)
+
+</details>
 
 ## Ajustes
 
@@ -137,3 +171,7 @@ Todos son para leer, salvo el de guardar el PDF, que abre siempre la ventana de 
 ## Desarrollo
 
 `pnpm install`, `pnpm test`, `pnpm type-check` y `pnpm bundle`, que deja el zip en `dist/`.
+
+## Licencia
+
+[MIT](LICENSE)

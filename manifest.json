@@ -68,5 +68,6 @@
   "network": {
     "allowedHosts": []
   },
-  "keywords": ["wealthfolio", "addon", "informes", "pdf", "extractos"]
+  "keywords": ["wealthfolio", "addon", "informes", "pdf", "extractos"],
+  "license": "MIT"
 }
