@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.0] - 2026-12-22
+
+- Resumen anual: se puede sacar el año entero o un solo mes, también el que está en curso. El de un
+  mes lo compara con el mismo mes del año anterior y con un mes normal, la media de los 12 meses
+  anteriores; trae un gráfico de esos meses, qué ha cambiado frente a la media, el gasto por
+  categoría y subcategoría, adónde ha ido el ahorro, los mayores gastos, de dónde ha venido el dinero
+  y las compras y ventas de inversiones.
+- No pide ningún permiso nuevo.
+
 ## [0.5.0] - 2026-12-20
 
 - Informe nuevo, «Acciones»: cuánto ha ganado cada valor desde el principio, sumando todas las cuentas

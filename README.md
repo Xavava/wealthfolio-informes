@@ -25,7 +25,7 @@ que tengas apuntado: no sirven como documento fiscal ni como consejo de inversi�
 
 ## Instalación
 
-1. Descarga `wealthfolio-informes-addon-0.5.0.zip` de la página *Releases*.
+1. Descarga `wealthfolio-informes-addon-0.6.0.zip` de la página *Releases*.
 2. En Wealthfolio, ve a **Ajustes → Complementos**, pulsa **Instalar desde archivo** y elige el zip.
 3. Abre «Informes» en el menú y repasa la pestaña «Ajustes» antes de sacar el primero.
 
@@ -36,7 +36,7 @@ que tengas apuntado: no sirven como documento fiscal ni como consejo de inversi�
 | Informe                           | Qué lleva                                                                                                                                                                                                                            |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Estado financiero**             | Qué tienes hoy y cuándo puedes usarlo, cuántos meses de gasto cubren tus cuentas, por qué ha cambiado tu patrimonio en el año y las próximas fechas; detrás, el detalle de cada cosa                                                 |
-| **Resumen anual**                 | En qué has gastado, qué ha cambiado frente al año anterior y a la media de tres, los gastos fijos y los variables, los mayores, adónde ha ido el ahorro y lo que han dado las inversiones; detrás, los meses                         |
+| **Resumen anual**                 | En qué has gastado, qué ha cambiado frente al año anterior y a la media de tres, los gastos fijos y los variables, los mayores, adónde ha ido el ahorro y lo que han dado las inversiones; detrás, los meses. O un solo mes, frente al año anterior y a la media de 12 meses                 |
 | **Evolución financiera**          | De dónde viene el cambio de tu patrimonio cada año, qué parte de los ingresos has ahorrado, cuánto han ganado las inversiones y en qué has gastado                                                                                   |
 | **Acciones**                      | Cuánto ha ganado cada valor desde el principio, sumando todas las cuentas por las que ha pasado: subida, dividendos, ventas, comisiones e impuestos; detrás, una hoja de cada uno con su precio, tus compras y todos sus movimientos |
 | **Previsión y ahorro de empresa** | Cuánto hay en tu plan de pensiones y en otros ahorros, cuánto ha puesto la empresa, cuánto tú y cuánto ha ganado cada año                                                                                                            |

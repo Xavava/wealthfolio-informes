@@ -23,8 +23,11 @@ export async function yearPdf(summary: YearSummary, now: Day): Promise<Uint8Arra
   drawFigures(sheet, summary);
   drawChart(sheet, summary);
   drawChanges(sheet, summary);
-  drawSavings(sheet, summary);
-  if (summary.investments.yields.length > 0) drawYields(sheet, summary, isPartial(summary));
+  drawSavings(sheet, { ...summary, saved: sum(summary.months.map(({ saved }) => saved)) }, "año");
+  if (summary.investments.yields.length > 0) {
+    const before = isPartial(summary) ? ` · ${year - 1}, hasta la misma fecha` : "";
+    drawYields(sheet, summary.investments, String(year - 1), before);
+  }
 
   if (categories.length > 0) {
     sheet.startPage(title, `En qué he gastado, ${period}`);
@@ -160,13 +163,18 @@ const PLACES = {
   Cuentas: "otras cuentas",
 };
 
+type Spent = Pick<
+  YearSummary,
+  "income" | "outflow" | "extraordinaryIncome" | "extraordinaryExpenses" | "investments"
+>;
+
 /** Where the money that was not spent has gone, down to what is left in the accounts. */
-function drawSavings(sheet: Sheet, summary: YearSummary): void {
-  const { income, outflow, months, investments } = summary;
+export function drawSavings(sheet: Sheet, summary: Spent & { saved: number }, what: string): void {
+  const { income, outflow, saved: counted, investments } = summary;
   const { flows } = investments;
   const place = ({ group, name }: Flow) => (group ? PLACES[group] : name);
   // What Wealthfolio counts as saved and is not in any of the transfers.
-  const other = sum(flows.map(({ amount }) => amount)) - sum(months.map(({ saved }) => saved));
+  const other = sum(flows.map(({ amount }) => amount)) - counted;
   const rows: [string, number][] = [
     ["Ingresos extraordinarios", total(summary.extraordinaryIncome)],
     ["Gastos extraordinarios", -total(summary.extraordinaryExpenses)],
@@ -190,7 +198,7 @@ function drawSavings(sheet: Sheet, summary: YearSummary): void {
       { title: "Importe", width: 46, align: "right" },
     ],
     rows: [
-      ["Ahorro del año", euros(saved, true)],
+      [`Ahorro del ${what}`, euros(saved, true)],
       ...used.map(([name, amount]) => [name, euros(amount, true)]),
     ],
     total: [left < 0 ? "Lo que han bajado tus cuentas" : "Lo que han subido tus cuentas", euros(left, true)],
@@ -256,7 +264,7 @@ function drawCategories(sheet: Sheet, summary: YearSummary): void {
   );
 }
 
-function expensesTable(expenses: LabelledExpense[]): Table {
+export function expensesTable(expenses: LabelledExpense[]): Table {
   return {
     columns: [
       { title: "Fecha", width: 24 },
@@ -274,7 +282,9 @@ function expensesTable(expenses: LabelledExpense[]): Table {
   };
 }
 
-function drawLargest(sheet: Sheet, summary: YearSummary): void {
+type Largest = Pick<YearSummary, "largest" | "extraordinaryExpenses" | "outflow">;
+
+export function drawLargest(sheet: Sheet, summary: Largest): void {
   const { largest, extraordinaryExpenses, outflow } = summary;
   if (extraordinaryExpenses.length > 0) {
     block(
@@ -293,7 +303,9 @@ function drawLargest(sheet: Sheet, summary: YearSummary): void {
   );
 }
 
-function drawPayees(sheet: Sheet, summary: YearSummary): void {
+type Payees = Pick<YearSummary, "payees" | "withoutPayee" | "outflow" | "unlinked">;
+
+export function drawPayees(sheet: Sheet, summary: Payees): void {
   const { payees, withoutPayee, outflow, unlinked } = summary;
   if (payees.length > 0) {
     const others = outflow - total(payees) - withoutPayee.amount;
@@ -330,13 +342,19 @@ function drawPayees(sheet: Sheet, summary: YearSummary): void {
   }
 }
 
-/** What the investments have paid: Wealthfolio leaves it out of the year's income. */
-function drawYields(sheet: Sheet, summary: YearSummary, partial: boolean): void {
-  const { year, investments } = summary;
+/**
+ * What the investments have paid: Wealthfolio leaves it out of the income.
+ * `earlier` names the column of the period before; `before` adds to the note.
+ */
+export function drawYields(
+  sheet: Sheet,
+  investments: Investments,
+  earlier: string,
+  before: string,
+): void {
   const { yields, soldShares } = investments;
   const figure = { width: 20, align: "right" as const };
   const add = (value: (row: Yield) => number) => euros(sum(yields.map(value)));
-  const before = partial ? ` · ${year - 1}, hasta la misma fecha` : "";
   const ifAny = (value: number) => (value ? euros(value) : "");
   block(
     sheet,
@@ -349,7 +367,7 @@ function drawYields(sheet: Sheet, summary: YearSummary, partial: boolean): void 
         { title: "Comisiones", ...figure },
         { title: "Impuestos", ...figure },
         { title: "Neto", ...figure },
-        { title: String(year - 1), ...figure },
+        { title: earlier, ...figure },
       ],
       rows: yields.map(({ name, kind, gross, fee, tax, net, previous }) => [
         name,
@@ -495,7 +513,7 @@ function drawMonths(sheet: Sheet, summary: YearSummary): void {
   );
 }
 
-function drawTrades(sheet: Sheet, { trades }: Investments): void {
+export function drawTrades(sheet: Sheet, { trades }: Investments): void {
   if (trades.length === 0) return;
   const figure = { width: 30, align: "right" as const };
   const ifAny = (value: number, format: (value: number) => string) => (value ? format(value) : "");

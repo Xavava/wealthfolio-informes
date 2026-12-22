@@ -74,6 +74,13 @@ const MONTHS = [
 ];
 export const MONTHS_SHORT = MONTHS.map((month) => month.slice(0, 3));
 
+/** «noviembre», from its index. */
+export const monthName = (month: number): string => MONTHS[month];
+
+/** The first and the last day of a month; `month` goes from 0 to 11. */
+export const monthStart = (year: number, month: number): Day => toDay(new Date(year, month, 1));
+export const monthEnd = (year: number, month: number): Day => toDay(new Date(year, month + 1, 0));
+
 /** 31 de diciembre */
 export const dayAndMonth = (day: Day): string =>
   `${Number(day.slice(8))} de ${MONTHS[monthIndex(day)]}`;

@@ -126,6 +126,10 @@ export interface Period {
   byDay: { day: Day; income: number; outflow: number }[];
   /** An unknown category is none. */
   byCategory: { day: Day; categoryId: string; amount: number }[];
+  /** Where the income came from, with the extraordinary: their category is not known here. */
+  sources: { categoryId: string; amount: number }[];
+  /** What left the accounts in Spending without being spent, less what came back. */
+  saved: number;
 }
 
 export async function readReport(
@@ -175,6 +179,8 @@ export async function readPeriod(
         })),
       ),
     ],
+    sources: report.incomeBreakdown.map(({ categoryId, amount }) => ({ categoryId, amount })),
+    saved: (report.current.saved ?? 0) - (report.current.fromSavings ?? 0),
   };
 }
 

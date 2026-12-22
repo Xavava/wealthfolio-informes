@@ -113,7 +113,7 @@ class Monthly {
 }
 
 /** The path of each category: «Alimentación / Supermercado». */
-const pathsOf = (categories: SpendCategory[]) => {
+export const pathsOf = (categories: SpendCategory[]) => {
   const paths = new Map(categories.map(({ categoryId, path }) => [categoryId, path]));
   return (categoryId: string | undefined) => paths.get(categoryId ?? "") ?? NO_CATEGORY;
 };
@@ -123,7 +123,7 @@ export const lastDayOf = (year: number, now: Day): Day =>
   yearEnd(year) < now ? yearEnd(year) : now;
 
 const AVERAGED = 3;
-const LARGEST = 10;
+export const LARGEST = 10;
 
 export async function readYear(
   host: ReportsHost,
@@ -264,7 +264,7 @@ function categoriesOf(
     .sort((a, b) => b.total - a.total);
 }
 
-function payeesOf(expenses: Expense[]): PayeeYear[] {
+export function payeesOf(expenses: Expense[]): PayeeYear[] {
   const rows = new Map<string, PayeeYear>();
   for (const { payee, amount } of expenses) {
     if (!payee) continue;

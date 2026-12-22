@@ -8,21 +8,40 @@ import {
   CardHeader,
   CardTitle,
 } from "@wealthfolio/ui";
-import { today, yearOf } from "../lib/dates";
+import { monthIndex, monthName, today, yearOf } from "../lib/dates";
 import { readEvolution } from "../lib/evolution";
 import { readGoods } from "../lib/goods";
 import { readPension } from "../lib/pension";
 import { listShares, readShares, type ListedShare } from "../lib/shares";
 import { readFinancialState, readWealth } from "../lib/wealth";
+import { readMonth } from "../lib/month";
 import { readYear } from "../lib/year";
 import { evolutionPdf } from "../pdf/evolution";
 import { goodsPdf } from "../pdf/goods";
+import { monthPdf, monthTitle } from "../pdf/month";
 import { pensionPdf } from "../pdf/pension";
 import { sharesPdf } from "../pdf/shares";
 import { financialStatePdf } from "../pdf/state";
 import { yearPdf } from "../pdf/year";
-import { Field, TickList, YearPicker } from "./controls";
+import { Field, Picker, TickList, YearPicker } from "./controls";
 import type { TabProps } from "./InformesPage";
+
+/** The whole year, or one month: «m0» is January. */
+type Span = "year" | `m${number}`;
+
+/** The months that can be chosen: in the current year, up to this one. */
+function spansOf(year: number, now: string): Record<Span, string> {
+  const last = year === yearOf(now) ? monthIndex(now) : 11;
+  const months = Array.from({ length: last + 1 }, (_, month) => [
+    `m${month}`,
+    month === monthIndex(now) && year === yearOf(now)
+      ? `${capital(monthName(month))} (en curso)`
+      : capital(monthName(month)),
+  ]);
+  return { year: "Año entero", ...Object.fromEntries(months) } as Record<Span, string>;
+}
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The years the charts show well; the user can ask for more. */
 const USUAL_YEARS = 9;
@@ -60,6 +79,10 @@ function Report({
 
 export function ReportsTab({ api, accounts, years, settings, busy, run, save }: TabProps) {
   const [year, setYear] = useState(years[0]);
+  const [span, setSpan] = useState<Span>("year");
+  const spans = spansOf(year, today());
+  // A month of the current year that has not come yet cannot be chosen.
+  const chosenSpan: Span = span in spans ? span : "year";
   const [since, setSince] = useState(years[Math.min(USUAL_YEARS, years.length) - 1]);
   const [listed, setListed] = useState<ListedShare[]>();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
@@ -78,8 +101,14 @@ export function ReportsTab({ api, accounts, years, settings, busy, run, save }: 
   const summary = () =>
     run("year", async () => {
       const now = today();
-      const pdf = await yearPdf(await readYear(api, settings, year, now), now);
-      await save(pdf, `Resumen anual ${year}`);
+      if (chosenSpan === "year") {
+        const pdf = await yearPdf(await readYear(api, settings, year, now), now);
+        await save(pdf, `Resumen anual ${year}`);
+        return;
+      }
+      const month = Number(chosenSpan.slice(1));
+      const pdf = await monthPdf(await readMonth(api, settings, year, month, now), now);
+      await save(pdf, monthTitle(year, month));
     });
   const evolution = () =>
     run("evolution", async () => {
@@ -129,14 +158,19 @@ export function ReportsTab({ api, accounts, years, settings, busy, run, save }: 
       />
       <Report
         title="Resumen anual"
-        description="En qué has gastado, qué ha cambiado frente a otros años y adónde ha ido el ahorro."
+        description="En qué has gastado, qué ha cambiado frente a otros años y adónde ha ido el ahorro. Del año entero o de un mes."
         busy={busy === "year"}
         waiting={waiting}
         onSave={() => void summary()}
       >
-        <Field label="Año">
-          {(id) => <YearPicker id={id} years={years} value={year} onChange={setYear} />}
-        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Año">
+            {(id) => <YearPicker id={id} years={years} value={year} onChange={setYear} />}
+          </Field>
+          <Field label="Periodo">
+            {(id) => <Picker id={id} value={chosenSpan} options={spans} onChange={setSpan} />}
+          </Field>
+        </div>
       </Report>
       <Report
         title="Evolución financiera"
