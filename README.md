@@ -25,7 +25,7 @@ que tengas apuntado: no sirven como documento fiscal ni como consejo de inversi�
 
 ## Instalación
 
-1. Descarga `wealthfolio-informes-addon-0.7.0.zip` de la página *Releases*.
+1. Descarga `wealthfolio-informes-addon-0.8.0.zip` de la página *Releases*.
 2. En Wealthfolio, ve a **Ajustes → Complementos**, pulsa **Instalar desde archivo** y elige el zip.
 3. Abre «Informes» en el menú y repasa la pestaña «Ajustes» antes de sacar el primero.
 
@@ -35,12 +35,12 @@ que tengas apuntado: no sirven como documento fiscal ni como consejo de inversi�
 
 | Informe                           | Qué lleva                                                                                                                                                                                                                            |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Estado financiero**             | Qué tienes hoy y cuándo puedes usarlo, cuántos meses de gasto cubren tus cuentas, por qué ha cambiado tu patrimonio en el año y las próximas fechas; detrás, el detalle de cada cosa                                                 |
-| **Resumen anual**                 | En qué has gastado, qué ha cambiado frente al año anterior y a la media de tres, los gastos fijos y los variables, los mayores, adónde ha ido el ahorro y lo que han dado las inversiones; detrás, los meses. O un solo mes, frente al año anterior y a la media de 12 meses                 |
+| **Estado financiero**             | Qué tienes hoy y cuándo puedes usarlo, cuántos meses de gasto cubren tus cuentas, por qué ha cambiado tu patrimonio en el año y las próximas fechas, con lo que vence cada mes; cada grupo frente a hace un año y cómo está repartido; detrás, el detalle de cada cosa |
+| **Resumen anual**                 | En qué has gastado, qué ha cambiado frente al año anterior y a la media de tres, los gastos fijos y los variables, los mayores, adónde ha ido el ahorro y lo que han dado las inversiones; los fijos y variables mes a mes, qué ha subido y bajado frente a la media y los meses que se salen de lo normal; detrás, los meses. O un solo mes, frente al año anterior y a la media de 12 meses |
 | **Evolución financiera**          | De dónde viene el cambio de tu patrimonio cada año, qué parte de los ingresos has ahorrado, cuánto han ganado las inversiones y en qué has gastado. Mes a mes, de dónde viene el dinero, gastos fijos, préstamos |
-| **Acciones**                      | Cuánto ha ganado cada valor desde el principio, sumando todas las cuentas por las que ha pasado: subida, dividendos, ventas, comisiones e impuestos; detrás, una hoja de cada uno con su precio, tus compras y todos sus movimientos |
-| **Previsión y ahorro de empresa** | Cuánto hay en tu plan de pensiones y en otros ahorros, cuánto ha puesto la empresa, cuánto tú y cuánto ha ganado cada año                                                                                                            |
-| **Viviendas y vehículos**         | Lo que valen frente a lo que costaron, y lo que cuesta cada uno cada año y al mes                                                                                                                                                    |
+| **Acciones**                      | Cuánto ha ganado cada valor desde el principio, sumando todas las cuentas por las que ha pasado: subida, dividendos, ventas, comisiones e impuestos; año a año, lo ganado, la rentabilidad, el dividendo sobre lo que costó y el peso de cada valor y sector; detrás, una hoja de cada uno con su precio, tus compras y todos sus movimientos |
+| **Previsión y ahorro de empresa** | Cuánto hay en tu plan de pensiones y en otros ahorros, cuánto ha puesto la empresa, cuánto tú y cuánto ha ganado cada año; las aportaciones frente al límite que desgrava y la rentabilidad de cada producto, lado a lado |
+| **Viviendas y vehículos**         | Lo que valen frente a lo que costaron, y lo que cuesta cada uno cada año y al mes; año a año, cuánto ha subido o bajado cada uno y su préstamo; y lo que ha costado en total frente a lo que vale |
 
 En «Acciones» salen los valores que tienes ahora. Con «Elegir otros» puedes quitar alguno o añadir los
 que ya vendiste.
@@ -153,6 +153,17 @@ Se guardan en el propio add-on.
 - Lo que quedaba por pagar de un préstamo en el pasado se calcula con su cuota y su interés, sin
   amortizaciones anticipadas. El de hoy es el de Wealthfolio.
 - Los movimientos con fecha futura no salen.
+- Lo que ha ganado una acción en un año es lo que subió o bajó más lo que pagó, menos comisiones e
+  impuestos; los años suman la ganancia total. Su rentabilidad divide eso entre lo que valía al
+  empezar el año más lo comprado, contando los días; no sale el año en que se compró la mayor parte.
+  El dividendo sobre lo que costó es el bruto del año entre el coste de los títulos que quedaban.
+- Un mes se sale de lo normal cuando se aleja más de un 30 % del gasto medio de un mes del año; un
+  mes con menos días se compara con la parte que le toca.
+- Los límites de las aportaciones son los de la reducción del IRPF desde 2022 (1.500 € y 8.500 € más
+  con lo de la empresa). Cuentan los productos con «plan», «pensiones», «PPA», «PPSE», «EPSV» o
+  «mutualidad» en el nombre. Es una referencia: no calcula la declaración.
+- Lo que ha costado en total un bien es su precio, más sus gastos desde la compra y los intereses de
+  sus préstamos. Si los gastos no llegan hasta la compra, el informe lo dice.
 
 ## Permisos
 

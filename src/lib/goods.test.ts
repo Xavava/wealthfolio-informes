@@ -116,6 +116,36 @@ describe("goods", () => {
     ]);
   });
 
+  it("follows each one and its loan year by year", async () => {
+    const world = {
+      accounts: [bank],
+      activities,
+      details,
+      categories,
+      things: [...things, thing("prestamo", "liability", 3000, { name: "Préstamo", linkedAssetId: "coche" })],
+      quotes: {
+        ...quotes,
+        coche: { "2025-12-31": 9000, "2026-06-30": 8000 },
+        prestamo: { "2025-03-01": 5000, "2025-12-31": 4000 },
+      },
+    };
+    const { history } = await readGoods(fakeHost(world), settings, NOW);
+    const car = history.find(({ good }) => good.id === "coche")!;
+    // The year it was bought counts from its price.
+    expect(car.years).toEqual([
+      { year: 2025, start: 10000, end: 9000 },
+      { year: 2026, start: 9000, end: 8000 },
+    ]);
+    expect(car.loans.map(({ year, owed, lent, paid, interest, left }) => [year, owed, lent, paid, interest, left])).toEqual([
+      [2025, 0, 5000, 1000, undefined, 4000],
+      [2026, 4000, 0, 1000, undefined, 3000],
+    ]);
+    // Wealthfolio does not work out a loan with balances written by hand.
+    expect(car.interest).toBeUndefined();
+    const home = history.find(({ good }) => good.id === "piso")!;
+    expect([home.loans, home.interest]).toEqual([[], undefined]);
+  });
+
   it("says so when there is neither a house nor a vehicle", async () => {
     await expect(readGoods(fakeHost({}), NO_SETTINGS, NOW)).rejects.toThrow("vivienda");
   });

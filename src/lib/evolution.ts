@@ -11,7 +11,14 @@ import { mapLimited, type ReportsHost } from "./host";
 import { loanInterest, loanStart } from "./loans";
 import { groupOf, sum } from "./settings";
 import { total } from "./spending";
-import { assetValue, readClosings, snapshot, type Snapshot, type Wealth } from "./wealth";
+import {
+  assetValue,
+  readClosings,
+  snapshot,
+  type Asset,
+  type Snapshot,
+  type Wealth,
+} from "./wealth";
 import { readYears, type YearTotals } from "./year";
 
 /** What happened to a loan in a year. */
@@ -148,20 +155,23 @@ export const monthsIn = (year: number, day: Day): number =>
   (12 * (daysBetween(yearStart(year), day) + 1)) /
   (daysBetween(yearStart(year), yearEnd(year)) + 1);
 
+/** What was owed on a loan, lent, paid and left between two days; nothing if it was not there. */
+export function loanYear(asset: Asset, from: Day, to: Day, now: Day): LoanYear | undefined {
+  const { metadata, name } = asset.holding;
+  const start = loanStart(metadata, asset.known);
+  const lent = start && start.day > from && start.day <= to ? start.value : 0;
+  const owed = -assetValue(asset, from, now);
+  const left = -assetValue(asset, to, now);
+  if (owed + lent < 0.005 && left < 0.005) return undefined;
+  const interest = loanInterest(metadata, asset.known, from, to);
+  return { name, owed, lent, left, interest, paid: owed + lent - left + (interest ?? 0) };
+}
+
 /** What was owed on each loan, lent, paid and left in a year. */
 function loansIn({ assets, now }: Wealth, from: Day, to: Day): LoanYear[] {
   return assets
     .filter(({ group }) => group === "Deudas")
-    .flatMap((asset): LoanYear[] => {
-      const { metadata, name } = asset.holding;
-      const start = loanStart(metadata, asset.known);
-      const lent = start && start.day > from && start.day <= to ? start.value : 0;
-      const owed = -assetValue(asset, from, now);
-      const left = -assetValue(asset, to, now);
-      if (owed + lent < 0.005 && left < 0.005) return [];
-      const interest = loanInterest(metadata, asset.known, from, to);
-      return [{ name, owed, lent, left, interest, paid: owed + lent - left + (interest ?? 0) }];
-    });
+    .flatMap((asset) => loanYear(asset, from, to, now) ?? []);
 }
 
 export async function readEvolution(

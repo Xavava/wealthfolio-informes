@@ -1,7 +1,7 @@
 {
   "id": "informes-pdf",
   "name": "Informes",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Guarda en PDF el estado de tus finanzas, el resumen del año, informes de acciones, previsión y viviendas, y extractos de movimientos",
   "author": "Abel Marin",
   "main": "dist/addon.js",

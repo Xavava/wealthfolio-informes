@@ -10,6 +10,7 @@ import {
 } from "./host";
 import { valueOn, type KnownValue } from "./loans";
 import { groupOf, isCash, sum, type Settings } from "./settings";
+import { sectorOf } from "./wealth";
 
 /** A movement that changes how many shares there are, or what they have cost. */
 export interface Operation {
@@ -37,6 +38,8 @@ export interface Operation {
   left: number;
   /** What had been paid until then, less what had come from selling. */
   put: number;
+  /** What the ones there were after it had cost. */
+  cost: number;
   /** How many shares of now is one of then: 2 before one was divided into two. */
   split: number;
 }
@@ -55,6 +58,8 @@ export interface DividendYear {
 export interface CashFlow {
   day: Day;
   amount: number;
+  /** Dividends, capital given back, commissions: money it gave or took, not money put in it. */
+  income?: boolean;
 }
 
 /** What the movements of one investment say, before knowing what it is worth. */
@@ -93,6 +98,7 @@ export function follow(activities: ActivityDetails[], inside: ReadonlySet<string
   let put = 0;
 
   const unitsNow = () => sum(lots.map(({ units }) => units));
+  const costNow = () => sum(lots.map(({ cost }) => cost));
   const add = (units: number, cost: number) => {
     if (units > 0) lots.push({ units, cost });
   };
@@ -130,6 +136,7 @@ export function follow(activities: ActivityDetails[], inside: ReadonlySet<string
         ...change,
         left: unitsNow(),
         put,
+        cost: costNow(),
       });
     const dividend = (values: Partial<DividendYear>) => {
       const year = yearOf(day);
@@ -170,18 +177,18 @@ export function follow(activities: ActivityDetails[], inside: ReadonlySet<string
       const all = unitsNow();
       for (const lot of lots) lot.cost -= (net * lot.units) / all;
       returned += net;
-      flows.push({ day, amount: net });
+      flows.push({ day, amount: net, income: true });
       record("Devolución de capital", { cash: net });
     } else if (type === "DIVIDEND" || type === "INTEREST") {
       charges.dividends += fee;
       charges.taxes += tax;
-      flows.push({ day, amount: net });
+      flows.push({ day, amount: net, income: true });
       dividend({ gross, fee, tax, net });
     } else if (type === "FEE" || type === "TAX") {
       if (type === "FEE") charges.other += net;
       else charges.taxes += net;
       apart += net;
-      flows.push({ day, amount: -net });
+      flows.push({ day, amount: -net, income: true });
       record("Comisión o impuesto", { charges: net, cash: -net });
     } else if (type === "SPLIT" && net > 0) {
       const before = unitsNow();
@@ -206,7 +213,7 @@ export function follow(activities: ActivityDetails[], inside: ReadonlySet<string
   }
   return {
     units: unitsNow(),
-    cost: sum(lots.map(({ cost }) => cost)),
+    cost: costNow(),
     sold,
     returned,
     charges,
@@ -304,6 +311,25 @@ export interface Share extends Omit<History, "flows"> {
   yearly?: number;
   /** Every price there was while having them, in units of now. */
   prices: KnownValue[];
+  /** In Spanish, when Wealthfolio has one. */
+  sector?: string;
+  years: ShareYear[];
+}
+
+/** What a share did in a year: from the end of the one before, or from when it was bought. */
+export interface ShareYear {
+  year: number;
+  /** What they were worth at its start and at its end, or today for this one. */
+  start: number;
+  end: number;
+  /** What they rose or fell, with what they paid, less commissions and taxes: adds up to `total`. */
+  gain: number;
+  /** Unknown when most were bought that year: with so little time, it soars. */
+  rate?: number;
+  /** In money and in shares, before commissions and taxes. */
+  dividends: number;
+  /** What the ones there were at its end had cost. */
+  cost: number;
 }
 
 type Figures = Pick<
@@ -375,6 +401,11 @@ export async function readShares(
       host.portfolio.getHoldings({ type: "account", accountId }),
     ),
   ]);
+  for (const holding of held.flat()) {
+    const sector = sectorOf(holding);
+    const share = read.find(({ share: { asset } }) => asset === holding.instrument?.id);
+    if (share && sector) share.share.sector = sector;
+  }
 
   const units = new Map<string, number>();
   for (const { instrument, quantity } of held.flat()) {
@@ -452,8 +483,55 @@ async function readShare(
     total: value - cost + history.sold + paid + inKind - history.apart,
     yearly: yearlyReturn(flows),
   };
-  return { share, flows };
+  return { share: { ...share, years: yearsOf(share, history.flows, now) }, flows };
 }
+
+/** With less than this at the start of a year, compared with its end, its return says little. */
+const SETTLED = 0.25;
+
+function yearsOf(
+  share: Omit<Share, "years">,
+  flows: CashFlow[],
+  now: Day,
+): ShareYear[] {
+  const { operations, prices, dividends, since } = share;
+  const worth = (day: Day) => {
+    const last = lastOperation(operations, day);
+    return last ? last.left * last.split * (valueOn(prices, day)?.value ?? 0) : 0;
+  };
+  const years: ShareYear[] = [];
+  for (let year = yearOf(since); year <= yearOf(now); year += 1) {
+    const from = yearEnd(year - 1);
+    const to = year === yearOf(now) ? now : yearEnd(year);
+    const inside = flows.filter(({ day }) => day > from && day <= to);
+    const [start, end] = [worth(from), worth(to)];
+    const span = daysBetween(from, to);
+    // Money put in counts for the days it was there; what was taken out, for the days it was not.
+    const base =
+      start -
+      sum(
+        inside
+          .filter(({ income }) => !income)
+          .map(({ day, amount }) => (amount * daysBetween(day, to)) / span),
+      );
+    const gain = end - start + sum(inside.map(({ amount }) => amount));
+    const paid = dividends.find((row) => row.year === year);
+    const settled = start >= SETTLED * Math.max(start, end) && base >= 1;
+    if (isNothingAt(start) && isNothingAt(end) && inside.length === 0) continue;
+    years.push({
+      year,
+      start,
+      end,
+      gain,
+      rate: settled ? gain / base : undefined,
+      dividends: paid ? paid.gross + paid.inKind : 0,
+      cost: lastOperation(operations, to)?.cost ?? 0,
+    });
+  }
+  return years;
+}
+
+const isNothingAt = (value: number) => Math.abs(value) < 0.005;
 
 function addUp(shares: Share[], flows: CashFlow[]): Figures {
   const all = (value: (share: Share) => number) => sum(shares.map(value));

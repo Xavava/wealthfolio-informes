@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addDays, dayEnd, dayStart, localDay, longDate, periodRange, yearBefore } from "./dates";
 import { euros, maskNumbers, number, pdfName, percent, quantity, whole } from "./format";
 import { loanBalance, loanInterest } from "./loans";
+import { fixedByMonth, unusualMonths } from "./year";
 
 describe("format", () => {
   it("writes amounts in Spanish style", () => {
@@ -146,5 +147,55 @@ describe("loans", () => {
     expect(loanInterest(metadata, [], "2024-02-10", "2024-03-10")).toBe(11);
     // Without terms, only the balances are known.
     expect(loanInterest(null, [{ day: "2020-01-01", value: 900 }], "2019-12-31", "2020-12-31")).toBeUndefined();
+  });
+});
+
+describe("month by month", () => {
+  const category = (name: string, months: number[], fixed = false) => ({
+    name,
+    months: [...months, ...new Array<number>(12 - months.length).fill(0)],
+    total: months.reduce((a, b) => a + b, 0),
+    previous: 0,
+    average: 0,
+    fixed,
+    parts: [],
+  });
+
+  it("splits what is fixed from the rest", () => {
+    const months = fixedByMonth({
+      categories: [category("Vivienda", [50, 50], true), category("Ocio", [10, 30])],
+    });
+    expect(months.slice(0, 3)).toEqual([
+      { fixed: 50, variable: 10 },
+      { fixed: 50, variable: 30 },
+      { fixed: 0, variable: 0 },
+    ]);
+  });
+
+  it("finds the months far from the usual one, and what is behind them", () => {
+    // Up to 15 June: five and a half months, with 300 a month and 400 more in March.
+    const { usual, months } = unusualMonths({
+      from: "2026-01-01",
+      to: "2026-06-15",
+      categories: [
+        category("Casa", [300, 300, 300, 300, 300, 150]),
+        category("Coche", [0, 0, 400, 0, 0, 0]),
+      ],
+    });
+    const share = 15 / 30;
+    expect(usual).toBeCloseTo(2050 / 5.5);
+    expect(months.map(({ month }) => month)).toEqual([2]);
+    expect(months[0].spent).toBe(700);
+    expect(months[0].causes.map(({ name }) => name)).toEqual(["Coche"]);
+    expect(months[0].causes[0].change).toBeCloseTo(400 - 400 / 5.5);
+    // June has half its days, and half the spending: it is usual.
+    expect(Math.abs(150 / (usual * share) - 1)).toBeLessThan(0.3);
+  });
+
+  it("says nothing with too few months", () => {
+    expect(
+      unusualMonths({ from: "2026-01-01", to: "2026-02-28", categories: [category("Casa", [1, 9])] })
+        .months,
+    ).toEqual([]);
   });
 });

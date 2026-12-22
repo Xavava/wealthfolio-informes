@@ -1,10 +1,20 @@
 import type { SpendCategory } from "@wealthfolio/addon-sdk";
-import { addDays, daysBetween, yearBefore, yearOf, yearStart, type Day } from "./dates";
+import { addDays, daysBetween, yearBefore, yearEnd, yearOf, yearStart, type Day } from "./dates";
 import { NO_CATEGORY, splitCategory } from "./filters";
 import { readAccounts, readFirstYear, type ReportsHost } from "./host";
 import { sum, type Costs, type Settings } from "./settings";
 import { expenseCategories, readExpenses, type Expense } from "./spending";
-import { goodsOn, groupOfAsset, isHome, readAssets, type Good, type WealthGroup } from "./wealth";
+import { loanYear, type LoanYear } from "./evolution";
+import { loanInterest, valueOn } from "./loans";
+import {
+  goodsOn,
+  groupOfAsset,
+  isHome,
+  readAssets,
+  type Asset,
+  type Good,
+  type WealthGroup,
+} from "./wealth";
 
 /** The categories of Wealthfolio, which keep their id when renamed, and the usual names of others. */
 const HOME =
@@ -73,12 +83,26 @@ export interface GoodCosts {
   monthly: number;
   /** Since it was bought, when the records go back that far. */
   since?: { spent: number; months: number };
+  /** All that was spent on it, from the first expense there is. */
+  spent: number;
+  spentFrom: Day;
+}
+
+/** What a good was worth at the end of each year, and its loans. */
+export interface GoodHistory {
+  good: Good;
+  /** From the end of the year before, or from its price the year it was bought. */
+  years: { year: number; start: number; end: number }[];
+  loans: (LoanYear & { year: number })[];
+  /** All the interest paid on its loans; unknown without loans or when Wealthfolio does not work it out. */
+  interest?: number;
 }
 
 export interface GoodsReport {
   now: Day;
   goods: Good[];
   costs: GoodCosts[];
+  history: GoodHistory[];
   /** The expenses left out because the user set them apart, such as the down payment of a car. */
   apart: Expense[];
 }
@@ -91,7 +115,8 @@ export async function readGoods(
   settings: Settings,
   now: Day,
 ): Promise<GoodsReport> {
-  const goods = goodsOn(await readAssets(host), now).filter(isCostly);
+  const assets = await readAssets(host);
+  const goods = goodsOn(assets, now).filter(isCostly);
   if (goods.length === 0) throw new Error("No hay ninguna vivienda ni vehículo en Wealthfolio.");
   const accounts = await readAccounts(host);
   const [categories, firstYear] = await Promise.all([
@@ -121,6 +146,7 @@ export async function readGoods(
       const own = costOf(good, ofGood(usual, good.id), names, firstDay, now);
       return own ? [own] : [];
     }),
+    history: goods.map((good) => historyOf(good, assets, now)),
     apart: goods.flatMap((good) =>
       ofGood(
         expenses.filter(({ id }) => marked.has(id)),
@@ -189,12 +215,47 @@ function costOf(
     years,
     rows: list,
     monthly: sum(list.map(({ monthly }) => monthly)),
+    spent: sum(own.map(({ amount }) => amount)),
+    spentFrom: own.map(({ expense }) => expense.day).sort()[0],
     since:
       bought && bought >= firstDay
         ? {
             spent: sum(own.map(({ amount }) => amount)),
             months: Math.max(1, daysBetween(bought, now) / MONTH),
           }
+        : undefined,
+  };
+}
+
+function historyOf(good: Good, assets: Asset[], now: Day): GoodHistory {
+  const own = assets.find(({ holding }) => holding.id === good.id);
+  const known = own?.known ?? [];
+  const first = good.bought ?? known[0]?.day ?? now;
+  const worth = (day: Day) => valueOn(known, day)?.value;
+  const years: GoodHistory["years"] = [];
+  const loans: GoodHistory["loans"] = [];
+  const linked = assets.filter(({ holding }) => holding.linkedAssetId === good.id);
+  for (let year = yearOf(first); year <= yearOf(now); year += 1) {
+    const from = yearEnd(year - 1);
+    const to = year === yearOf(now) ? now : yearEnd(year);
+    const start = worth(from) ?? (year === yearOf(first) ? good.price : undefined);
+    const end = worth(to);
+    if (start != null && end != null) years.push({ year, start, end });
+    for (const loan of linked) {
+      const row = loanYear(loan, from, to, now);
+      if (row) loans.push({ ...row, year });
+    }
+  }
+  const interests = linked.map((loan) =>
+    loanInterest(loan.holding.metadata, loan.known, addDays(first, -1), now),
+  );
+  return {
+    good,
+    years,
+    loans,
+    interest:
+      linked.length > 0 && interests.every((value) => value != null)
+        ? sum(interests as number[])
         : undefined,
   };
 }

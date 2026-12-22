@@ -260,6 +260,8 @@ export interface Good {
 export interface FinancialState {
   now: Snapshot;
   lastYear: Snapshot;
+  /** The same day of last year, to compare each group with. */
+  yearAgo: Snapshot;
   /** Why the wealth has changed since the end of last year. */
   causes: Causes;
   /** The days of this year's extraordinary incomes and expenses. */
@@ -363,7 +365,7 @@ const SECTORS: Record<string, string> = {
   Utilities: "Servicios públicos",
 };
 
-function sectorOf(holding: Holding): string | undefined {
+export function sectorOf(holding: Holding): string | undefined {
   const sectors = holding.instrument?.classifications?.sectors ?? [];
   if (sectors.length > 1) return "Varios";
   const name = sectors[0]?.topLevelCategory.name;
@@ -409,9 +411,10 @@ export async function readFinancialState(
 ): Promise<FinancialState> {
   const { accounts, settings, now } = wealth;
   const ids = accounts.map(({ id }) => id);
-  const [current, lastYear, thisYear, lastMonths, own] = await Promise.all([
+  const [current, lastYear, yearAgo, thisYear, lastMonths, own] = await Promise.all([
     snapshot(host, wealth, now),
     snapshot(host, wealth, yearEnd(yearOf(now) - 1)),
+    snapshot(host, wealth, yearBefore(now)),
     readPeriod(host, settings, ids, { from: yearStart(yearOf(now)), to: now }),
     readPeriod(host, settings, ids, { from: addDays(yearBefore(now), 1), to: now }),
     readOwnTransfers(host, accounts, settings, { from: yearStart(yearOf(now)), to: now }),
@@ -459,6 +462,7 @@ export async function readFinancialState(
   return {
     now: current,
     lastYear,
+    yearAgo,
     causes: causesOf(lastYear, current, {
       income: thisYear.income,
       outflow: thisYear.outflow,

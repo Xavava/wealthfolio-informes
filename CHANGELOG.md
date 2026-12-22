@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0] - 2026-12-22
+
+- Estado financiero: cada grupo frente a hace un año, cómo está repartido lo que tienes (también sin la
+  vivienda habitual) y lo que vence cada mes de los próximos doce.
+- Resumen anual: los gastos fijos y variables mes a mes, qué ha subido y qué ha bajado frente a la
+  media de otros años, y los meses que se salen de lo normal con lo que los explica.
+- Acciones: lo ganado y la rentabilidad de cada valor año a año, el dividendo sobre lo que costó, y el
+  peso de cada valor y de cada sector al cierre de cada año.
+- Previsión y ahorro de empresa: las aportaciones de cada año frente al límite que desgrava, y la
+  rentabilidad de cada producto lado a lado.
+- Viviendas y vehículos: cuánto ha subido o bajado cada bien cada año, el préstamo de cada uno con lo
+  pagado y sus intereses, y lo que ha costado en total frente a lo que vale.
+- No pide ningún permiso nuevo.
+
 ## [0.7.0] - 2026-12-22
 
 - Evolución financiera, más completa: el patrimonio al final de cada mes, y aparte el dinero y las

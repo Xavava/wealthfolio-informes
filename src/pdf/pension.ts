@@ -1,4 +1,4 @@
-import { longDate, shortDate, yearOf, type Day } from "../lib/dates";
+import { longDate, shortDate, yearEnd, yearOf, type Day } from "../lib/dates";
 import { euros, number, percent, quantity } from "../lib/format";
 import {
   addOrigins,
@@ -92,6 +92,8 @@ export async function pensionPdf({ now, products }: PensionReport): Promise<Uint
   });
   drawYears(sheet, products, now);
   for (const product of products) drawProduct(sheet, product, now);
+  drawLimits(sheet, products, now);
+  drawReturns(sheet, products, now);
   sheet.paragraph(
     "La rentabilidad de cada año es lo ganado sobre lo que había al empezarlo más lo que se añadió, contando la fecha. La de este año llega hasta el último dato. Las acciones que da la empresa no están aquí: van en el informe de Acciones. Quién pone cada aportación se elige en los Ajustes.",
   );
@@ -166,5 +168,92 @@ function drawProduct(sheet: Sheet, product: Product, now: Day): void {
     unit
       ? `Participación: ${number(unit.price.value, 3)} € el ${shortDate(unit.price.day)}. Pagada de media a ${number(unit.paid, 3)} €`
       : `Último dato del ${shortDate(last)}`,
+  );
+}
+
+/** The products whose contributions are taken away from the income tax, by their names. */
+const DEDUCTIBLE = /pensi[oó]n|\bplan\b|\bppa\b|\bppse\b|\bepsv\b|mutualidad/i;
+/** What can be taken away each year since 2022: in general, and more with the company's. */
+const OWN_LIMIT = 1500;
+const COMPANY_LIMIT = 8500;
+const FIRST_YEAR = 2022;
+
+function drawLimits(sheet: Sheet, products: Product[], now: Day): void {
+  const deductible = products.filter(({ name }) => DEDUCTIBLE.test(name));
+  const years = [
+    ...new Set(deductible.flatMap(({ years: all }) => all.map(({ day }) => yearOf(day)))),
+  ]
+    .filter((year) => year >= FIRST_YEAR)
+    .sort();
+  const put = (year: number, key: "me" | "company") =>
+    sum(
+      deductible.flatMap(({ years: all }) =>
+        all.filter(({ day }) => yearOf(day) === year).map(({ moved }) => moved[key]),
+      ),
+    );
+  const rows = years
+    .map((year) => ({ year, me: put(year, "me"), company: put(year, "company") }))
+    .filter(({ me, company }) => !isNothing(me) || !isNothing(company));
+  if (rows.length === 0) return;
+  const left = (limit: number, used: number) => euros(Math.max(0, limit - used));
+  block(
+    sheet,
+    "Aportaciones frente al límite que desgrava",
+    {
+      columns: [
+        { title: "Año", width: 18 },
+        right("Yo", 24),
+        right("Me quedaba", 24),
+        right("La empresa", 24),
+        right("Le quedaba", 24),
+        right("Total", 24),
+        right("Del máximo", 20),
+      ],
+      rows: rows.map(({ year, me, company }) => [
+        year === yearOf(now) && now !== yearEnd(year) ? `${year}*` : String(year),
+        euros(me),
+        left(OWN_LIMIT, me),
+        euros(company),
+        left(COMPANY_LIMIT, company),
+        euros(me + company),
+        percent((me + company) / (OWN_LIMIT + COMPANY_LIMIT)),
+      ]),
+      size: 8,
+      rowHeight: mm(4.8),
+    },
+    deductible.length === 1 ? deductible[0].name : `${deductible.length} planes`,
+    mm(18),
+  );
+  sheet.paragraph(
+    `${rows.some(({ year }) => year === yearOf(now)) && now !== yearEnd(yearOf(now)) ? `* Hasta el ${shortDate(now)}. ` : ""}Límites de la reducción en el IRPF desde ${FIRST_YEAR}: ${number(OWN_LIMIT, 0)} € al año en general, que suben hasta ${number(COMPANY_LIMIT, 0)} € más con lo que pone la empresa en un plan de empleo; en total, como mucho ${number(OWN_LIMIT + COMPANY_LIMIT, 0)} € y el 30 % de los rendimientos del trabajo. Es una referencia: no calcula la declaración. Cuentan los productos con «plan», «pensiones», «PPA», «PPSE», «EPSV» o «mutualidad» en el nombre; un seguro de ahorro no desgrava.`,
+  );
+  sheet.y -= mm(3);
+}
+
+/** The products side by side, when there are several to compare. */
+function drawReturns(sheet: Sheet, products: Product[], now: Day): void {
+  if (products.length < 2) return;
+  const shown = products.slice(0, MOST_PRODUCTS + 1);
+  const days = [...new Set(shown.flatMap(({ years }) => years.map(({ day }) => day)))].sort();
+  const rateOf = (product: Product, day: Day) => {
+    const year = product.years.find((row) => row.day === day);
+    return year && !isNothing(year.moved.earned)
+      ? optional(year.yield, (ratio) => percent(ratio, true))
+      : "";
+  };
+  const rows = days
+    .map((day) => [nameOf(day, now), ...shown.map((product) => rateOf(product, day))])
+    .filter((row) => row.slice(1).some(Boolean));
+  if (rows.length === 0) return;
+  block(
+    sheet,
+    "Rentabilidad de cada año, producto a producto",
+    {
+      columns: [{ title: "Año", width: 20 }, ...shown.map(({ name }) => right(name, 36))],
+      rows,
+      size: 8,
+      rowHeight: mm(4.8),
+    },
+    "La misma cuenta que la evolución",
   );
 }

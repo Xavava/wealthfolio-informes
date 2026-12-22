@@ -1,8 +1,15 @@
-import { longDate, shortDate, yearOf } from "../lib/dates";
+import { MONTHS_SHORT, addMonths, longDate, monthIndex, shortDate, yearOf, type Day } from "../lib/dates";
 import { euros, number, percent, quantity } from "../lib/format";
 import { sum } from "../lib/settings";
-import type { FinancialState, Part, Position } from "../lib/wealth";
-import { INCOME, OUTFLOW, segmentedBar, signedBars } from "./charts";
+import {
+  WEALTH_GROUPS,
+  isHome,
+  type FinancialState,
+  type Part,
+  type Position,
+  type WealthGroup,
+} from "../lib/wealth";
+import { INCOME, OUTFLOW, columnChart, segmentedBar, signedBars } from "./charts";
 import {
   block,
   causeRows,
@@ -152,12 +159,14 @@ export async function financialStatePdf(state: FinancialState): Promise<Uint8Arr
     },
   );
   drawDates(sheet, state);
+  drawCompared(sheet, state);
   drawDetail(sheet, state);
   return sheet.save();
 }
 
 /** When the Letras fall due and the locked shares can be sold. */
-function drawDates(sheet: Sheet, { bills, locked }: FinancialState): void {
+function drawDates(sheet: Sheet, state: FinancialState): void {
+  const { bills, locked } = state;
   const units = ({ quantity: count }: Part) => optional(count, (value) => `${quantity(value)} `);
   const one = ({ quantity: count }: Part) => count === 1;
   const dates = [
@@ -171,6 +180,7 @@ function drawDates(sheet: Sheet, { bills, locked }: FinancialState): void {
     })),
   ].sort((a, b) => (a.day ?? "9").localeCompare(b.day ?? "9"));
   if (dates.length === 0) return;
+  drawComing(sheet, dates, state.now.day);
   block(
     sheet,
     "Próximas fechas",
@@ -188,6 +198,125 @@ function drawDates(sheet: Sheet, { bills, locked }: FinancialState): void {
     },
     "Se apuntan en los Ajustes",
   );
+}
+
+const MONTHS_AHEAD = 12;
+
+/** What can be used in each of the next months: the Letras that fall due and the shares freed. */
+function drawComing(sheet: Sheet, dates: { day?: Day; value: number }[], now: Day): void {
+  const until = addMonths(now, MONTHS_AHEAD);
+  const soon = dates.filter(({ day }) => day && day > now && day <= until);
+  if (soon.length === 0) return;
+  const months = Array.from({ length: MONTHS_AHEAD }, (_, index) => {
+    const start = addMonths(`${now.slice(0, 7)}-01`, index);
+    const value = sum(
+      soon.filter(({ day }) => day!.slice(0, 7) === start.slice(0, 7)).map(({ value }) => value),
+    );
+    return {
+      label: `${MONTHS_SHORT[monthIndex(start)]} ${start.slice(2, 4)}`,
+      values: [value],
+      caption: isNothing(value) ? undefined : number(value, 0),
+    };
+  });
+  const height = mm(26);
+  sheet.heading("Lo que vence en los próximos doce meses", height + mm(14), "Valor de hoy, por mes");
+  columnChart(sheet, months, [COLORS["En una fecha"]], { height });
+}
+
+/** Each group keeps its colour in the bar and in the table. */
+const GROUP_COLORS: Record<WealthGroup, ReturnType<typeof hex>> = {
+  Cuentas: hex("#f47230"),
+  Acciones: hex("#257de0"),
+  Letras: hex("#8e6cc9"),
+  Previsión: hex("#3d8a5c"),
+  Inmuebles: hex("#d4a72c"),
+  Vehículo: hex("#8a8a8a"),
+  "Otros bienes": hex("#2bb3b1"),
+  Deudas: hex("#c0392b"),
+};
+
+/** Each group against the same day of last year, and how what is owned is shared out. */
+function drawCompared(sheet: Sheet, state: FinancialState): void {
+  const { now, yearAgo, goods } = state;
+  const groups: WealthGroup[] = [...WEALTH_GROUPS, "Deudas"];
+  const owned = WEALTH_GROUPS.filter((group) => now.groups[group] > 0.005);
+  const compared = !isNothing(yearAgo.assets) || !isNothing(yearAgo.groups.Deudas);
+  if (!compared && owned.length < 2) return;
+  sheet.startPage(TITLE, `Frente a hace un año y cómo está repartido, a ${longDate(now.day)}`);
+
+  if (compared) {
+    const shown = groups.filter(
+      (group) => !isNothing(now.groups[group]) || !isNothing(yearAgo.groups[group]),
+    );
+    const change = (before: number, after: number, relative: boolean) => [
+      euros(after - before, true),
+      relative && Math.abs(before) >= 1 ? percent((after - before) / Math.abs(before), true) : "",
+    ];
+    block(
+      sheet,
+      "Frente a hace un año",
+      {
+        columns: [
+          { title: "Grupo", width: 46 },
+          { title: shortDate(yearAgo.day), width: 34, align: "right" },
+          { title: "Hoy", width: 34, align: "right" },
+          { title: "Diferencia", width: 34, align: "right" },
+          { title: "%", width: 22, align: "right" },
+        ],
+        rows: shown.map((group) => [
+          group,
+          euros(yearAgo.groups[group]),
+          euros(now.groups[group]),
+          // A debt that grows by a half is clearer in euros alone.
+          ...change(yearAgo.groups[group], now.groups[group], group !== "Deudas"),
+        ]),
+        total: [
+          "Patrimonio neto",
+          euros(yearAgo.total),
+          euros(now.total),
+          ...change(yearAgo.total, now.total, true),
+        ],
+      },
+      `Lo que había el ${shortDate(yearAgo.day)} y lo que hay hoy`,
+    );
+  }
+
+  if (owned.length < 2) return;
+  const home = goods.find(isHome)?.value ?? 0;
+  const rows = owned.map((group) => {
+    const value = now.groups[group];
+    const withoutHome = group === "Inmuebles" ? value - home : value;
+    return [
+      group,
+      euros(value),
+      percent(value / now.assets),
+      ...(home > 0 ? [percent(withoutHome / (now.assets - home))] : []),
+    ];
+  });
+  const table = {
+    columns: [
+      { title: "Grupo", width: 60 },
+      { title: "Importe", width: 40, align: "right" as const },
+      { title: "Del total", width: 30, align: "right" as const },
+      ...(home > 0 ? [{ title: "Sin la vivienda habitual", width: 46, align: "right" as const }] : []),
+    ],
+    rows,
+    total: ["Lo que tengo", euros(now.assets), "", ...(home > 0 ? [""] : [])],
+    colors: Object.fromEntries(owned.map((group) => [group, GROUP_COLORS[group]])),
+  };
+  sheet.heading("Cómo está repartido", mm(20) + Sheet.tableHeight(table), "Lo que tienes, sin restar las deudas");
+  // The bar grows upwards from where it starts.
+  sheet.y -= mm(10);
+  segmentedBar(
+    sheet,
+    owned.map((group) => ({
+      value: now.groups[group],
+      text: percent(now.groups[group] / now.assets),
+      color: GROUP_COLORS[group],
+      light: true,
+    })),
+  );
+  sheet.table(table);
 }
 
 function drawDetail(sheet: Sheet, state: FinancialState): void {

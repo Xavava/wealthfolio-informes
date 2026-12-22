@@ -7,9 +7,9 @@ import { Sheet, type Table } from "./sheet";
 
 export const footerFor = (now: Day): string => `Datos de Wealthfolio a ${shortDate(now)}`;
 
-/** A heading and its table, together in the same page if they fit. */
-export function block(sheet: Sheet, title: string, table: Table, note?: string): void {
-  sheet.heading(title, Sheet.tableHeight(table), note);
+/** A heading and its table, together in the same page if they fit, with room for `after` below. */
+export function block(sheet: Sheet, title: string, table: Table, note?: string, after = 0): void {
+  sheet.heading(title, Sheet.tableHeight(table) + after, note);
   sheet.table(table);
 }
 

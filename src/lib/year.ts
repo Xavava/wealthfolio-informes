@@ -1,6 +1,8 @@
 import type { SpendCategory } from "@wealthfolio/addon-sdk";
 import {
+  daysBetween,
   localDay,
+  monthEnd,
   monthIndex,
   monthsUntil,
   yearBefore,
@@ -384,4 +386,73 @@ export async function readLarge(
       })),
     ),
   };
+}
+
+/** What was spent each month in the categories that have to be paid in any case, and in the rest. */
+export function fixedByMonth({ categories }: Pick<YearSummary, "categories">): {
+  fixed: number;
+  variable: number;
+}[] {
+  return Array.from({ length: 12 }, (_, month) => {
+    const of = (fixed: boolean) =>
+      sum(categories.filter((category) => category.fixed === fixed).map(({ months }) => months[month]));
+    return { fixed: of(true), variable: of(false) };
+  });
+}
+
+export interface UnusualMonth {
+  month: number;
+  spent: number;
+  /** What it would be in a usual month of the year, for the days it has. */
+  usual: number;
+  /** The categories that are furthest from their own usual month, in the same direction. */
+  causes: { name: string; change: number }[];
+}
+
+/** A month is unusual when it is this much above or below the usual one. */
+export const UNUSUAL = 0.3;
+const MOST_CAUSES = 3;
+/** With fewer, there is no usual month to speak of. */
+const FEWEST_MONTHS = 4;
+
+/** The share of each month inside the period: the first and the last may have fewer days. */
+function monthShares(from: Day, to: Day): number[] {
+  const year = yearOf(from);
+  return Array.from({ length: 12 }, (_, month) => {
+    const first = `${year}-${String(month + 1).padStart(2, "0")}-01`;
+    const last = monthEnd(year, month);
+    const start = from > first ? from : first;
+    const end = to < last ? to : last;
+    if (start > end) return 0;
+    return (daysBetween(start, end) + 1) / (daysBetween(first, last) + 1);
+  });
+}
+
+/** The months that are far from the usual one of the year, and the categories behind each. */
+export function unusualMonths(
+  summary: Pick<YearSummary, "from" | "to" | "categories">,
+): { usual: number; months: UnusualMonth[] } {
+  const shares = monthShares(summary.from, summary.to);
+  const counted = sum(shares);
+  const spentIn = (month: number) => sum(summary.categories.map(({ months }) => months[month]));
+  const usual = counted > 0 ? sum(shares.map((_, month) => spentIn(month))) / counted : 0;
+  if (counted < FEWEST_MONTHS || usual <= 0) return { usual, months: [] };
+  const months = shares.flatMap((share, month): UnusualMonth[] => {
+    if (share <= 0) return [];
+    const spent = spentIn(month);
+    const expected = usual * share;
+    const ratio = spent / expected - 1;
+    if (Math.abs(ratio) < UNUSUAL) return [];
+    const direction = Math.sign(ratio);
+    const causes = summary.categories
+      .map(({ name, months: amounts, total }) => ({
+        name,
+        change: amounts[month] - (total / counted) * share,
+      }))
+      .filter(({ change }) => change * direction > 0.5)
+      .sort((a, b) => (b.change - a.change) * direction)
+      .slice(0, MOST_CAUSES);
+    return [{ month, spent, usual: expected, causes }];
+  });
+  return { usual, months };
 }

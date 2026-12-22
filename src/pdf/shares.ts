@@ -1,8 +1,8 @@
-import { longDate, shortDate, yearOf } from "../lib/dates";
+import { longDate, shortDate, yearEnd, yearOf } from "../lib/dates";
 import { euros, number, percent, quantity } from "../lib/format";
 import { valueOn } from "../lib/loans";
 import { sum } from "../lib/settings";
-import type { DividendYear, Share, SharesReport } from "../lib/shares";
+import type { DividendYear, Share, ShareYear, SharesReport } from "../lib/shares";
 import { INCOME, OUTFLOW, columnChart, lineChart, shadedTable, signedBars } from "./charts";
 import { block, footerFor, isNothing, list, optional, shortName, some } from "./common";
 import { Sheet, hex, mm, type Column } from "./sheet";
@@ -119,6 +119,7 @@ export async function sharesPdf(report: SharesReport): Promise<Uint8Array> {
   );
   drawDividends(sheet, report);
   drawCharges(sheet, report);
+  drawYears(sheet, report);
   for (const share of shares) drawShare(sheet, share, report);
   return sheet.save();
 }
@@ -189,6 +190,162 @@ function drawCharges(sheet: Sheet, { shares, total }: SharesReport): void {
       ...DENSE,
     },
     gross > 0 ? `De cada 100 € de dividendo han llegado ${number(arrived, 0)}` : undefined,
+  );
+}
+
+/** The years that fit side by side in a row. */
+const YEAR_COLUMNS = 9;
+/** One colour for each share in the chart of weights; the rest go together, in grey. */
+const WEIGHTS = ["#257de0", "#f47230", "#3d8a5c", "#8e6cc9", "#d4a72c", "#2bb3b1"].map(hex);
+const THE_REST = hex("#8a8a8a");
+
+const signedWhole = (value: number) => (Math.abs(value) < 0.5 ? "·" : number(value, 0, true));
+
+/** Each share year by year: what it won, its return, its dividend on cost, and its weight. */
+function drawYears(sheet: Sheet, { shares, now }: SharesReport): void {
+  const first = Math.min(...shares.flatMap(({ years }) => years.map(({ year }) => year)));
+  if (!Number.isFinite(first) || first >= yearOf(now)) return;
+  const all = Array.from({ length: yearOf(now) - first + 1 }, (_, index) => first + index);
+  const years = all.slice(-YEAR_COLUMNS);
+  const partial = now !== yearEnd(yearOf(now));
+  const label = (year: number) => (partial && year === yearOf(now) ? `${year}*` : String(year));
+  const of = (share: Share, year: number): ShareYear | undefined =>
+    share.years.find((row) => row.year === year);
+  const until = partial ? ` * Hasta el ${shortDate(now)}.` : "";
+
+  sheet.startPage(TITLE, `Año a año, sumando todas las cuentas, a ${longDate(now)}`);
+  const columns = [{ title: "Valor", width: 30 }, ...years.map((year) => right(label(year), 16))];
+  block(
+    sheet,
+    "Lo que ha ganado cada valor cada año",
+    {
+      columns,
+      rows: shares.map((share) => [
+        shortName(share.name),
+        ...years.map((year) => optional(of(share, year)?.gain, signedWhole)),
+      ]),
+      total: [
+        "Total",
+        ...years.map((year) => signedWhole(sum(shares.map((share) => of(share, year)?.gain ?? 0)))),
+      ],
+      ...DENSE,
+    },
+    "Euros, sin céntimos",
+  );
+  block(
+    sheet,
+    "Rentabilidad de cada año",
+    {
+      columns,
+      rows: shares.map((share) => [
+        shortName(share.name),
+        ...years.map((year) => optional(of(share, year)?.rate, signedPercent)),
+      ]),
+      ...DENSE,
+    },
+    "Lo ganado entre lo que valían, contando los días de cada compra y venta",
+    mm(14),
+  );
+  sheet.paragraph(
+    `Lo ganado es lo que subieron o bajaron, más los dividendos, menos comisiones e impuestos: los años suman la ganancia total. Sin rentabilidad el año en que se compró la mayor parte: con tan poco tiempo, se dispara.${until}`,
+  );
+  sheet.y -= mm(3);
+
+  const paying = shares.filter((share) => share.years.some(({ dividends }) => dividends > 0));
+  if (paying.length > 0) {
+    const yieldOf = (row?: ShareYear) =>
+      row && row.dividends > 0 && row.cost >= 1 ? percent(row.dividends / row.cost) : "";
+    block(
+      sheet,
+      "Dividendo sobre lo que costó",
+      {
+        columns: [
+          { title: "Valor", width: 30 },
+          right("Coste hoy", 20),
+          ...years.map((year) => right(label(year), 14.5)),
+        ],
+        rows: paying.map((share) => [
+          shortName(share.name),
+          euros(share.cost),
+          ...years.map((year) => yieldOf(of(share, year))),
+        ]),
+        ...DENSE,
+      },
+      "Dividendos brutos del año entre lo que costaron",
+      mm(12),
+    );
+    sheet.paragraph(
+      "Lo que costaron los títulos que quedaban al cierre de cada año, con los dividendos en acciones como coste. Un dividendo extraordinario sube el de su año.",
+    );
+    sheet.y -= mm(3);
+  }
+  if (shares.length > 1) drawWeights(sheet, shares, years, label);
+}
+
+function drawWeights(
+  sheet: Sheet,
+  shares: Share[],
+  years: number[],
+  label: (year: number) => string,
+): void {
+  const named = shares.slice(0, shares.length > WEIGHTS.length ? WEIGHTS.length - 1 : WEIGHTS.length);
+  const rest = shares.slice(named.length);
+  const at = (share: Share, year: number) => share.years.find((row) => row.year === year)?.end ?? 0;
+  const closings = years
+    .map((year) => ({ year, total: sum(shares.map((share) => at(share, year))) }))
+    .filter(({ total }) => total > 0.5);
+  if (closings.length === 0) return;
+  const colors = [...WEIGHTS.slice(0, named.length), ...(rest.length ? [THE_REST] : [])];
+  const height = mm(30);
+  // The chart and its table by sectors, in the same page.
+  const sectorsHeight = Sheet.tableHeight({ columns: [], rows: closings.map(() => []), ...DENSE });
+  sheet.heading(
+    "Cuánto pesa cada valor",
+    height + mm(34) + sectorsHeight,
+    "Porcentaje del valor de las acciones al cierre de cada año",
+  );
+  sheet.legend([
+    ...named.map((share, index): [string, typeof THE_REST] => [shortName(share.name), WEIGHTS[index]]),
+    ...(rest.length ? [["Los demás", THE_REST] as [string, typeof THE_REST]] : []),
+  ]);
+  columnChart(
+    sheet,
+    closings.map(({ year, total }) => ({
+      label: label(year),
+      values: [
+        ...named.map((share) => (100 * at(share, year)) / total),
+        ...(rest.length ? [(100 * sum(rest.map((share) => at(share, year)))) / total] : []),
+      ],
+    })),
+    colors,
+    { height, stacked: true },
+  );
+
+  const sectors = [...new Set(shares.map(({ sector }) => sector ?? "Sin sector"))];
+  block(
+    sheet,
+    "Por sectores",
+    {
+      columns: [
+        { title: "Cierre", width: 20 },
+        right("Valor", 24),
+        ...sectors.map((sector) => right(sector, 26)),
+        right("El mayor", 20),
+      ],
+      rows: closings.map(({ year, total }) => [
+        label(year),
+        euros(total),
+        ...sectors.map((sector) => {
+          const part = sum(
+            shares.filter((share) => (share.sector ?? "Sin sector") === sector).map((share) => at(share, year)),
+          );
+          return part > 0.5 ? percent(part / total) : "";
+        }),
+        percent(Math.max(...shares.map((share) => at(share, year))) / total),
+      ]),
+      ...DENSE,
+    },
+    "Los sectores, como los tiene Wealthfolio. «El mayor»: lo que pesa el valor más grande",
   );
 }
 

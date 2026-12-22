@@ -158,6 +158,7 @@ describe("wealth", () => {
   it("lists what is behind each figure", async () => {
     const wealth = await readWealth(host, NO_SETTINGS, NOW);
     const state = await readFinancialState(host, wealth);
+    expect(state.yearAgo.day).toBe("2025-06-30");
     expect(state.cash).toEqual([{ name: "Cuenta corriente", value: 4000 }]);
     expect(state.shares).toEqual([
       {

@@ -151,14 +151,14 @@ export function ReportsTab({ api, accounts, years, settings, busy, run, save }: 
     <div className="grid gap-4 lg:grid-cols-3">
       <Report
         title="Estado financiero"
-        description="Qué tienes hoy, cuándo puedes usarlo y por qué ha cambiado en el año."
+        description="Qué tienes hoy, cuándo puedes usarlo y por qué ha cambiado en el año. Frente a hace un año, cómo está repartido y lo que vence en los próximos doce meses."
         busy={busy === "state"}
         waiting={waiting}
         onSave={() => void state()}
       />
       <Report
         title="Resumen anual"
-        description="En qué has gastado, qué ha cambiado frente a otros años y adónde ha ido el ahorro. Del año entero o de un mes."
+        description="En qué has gastado, qué ha cambiado frente a otros años y adónde ha ido el ahorro. Del año entero, con los fijos mes a mes y los meses raros, o de un mes."
         busy={busy === "year"}
         waiting={waiting}
         onSave={() => void summary()}
@@ -185,7 +185,7 @@ export function ReportsTab({ api, accounts, years, settings, busy, run, save }: 
       </Report>
       <Report
         title="Acciones"
-        description="Cuánto ha ganado cada valor desde el principio, sumando todas las cuentas: subida, dividendos, ventas y comisiones."
+        description="Cuánto ha ganado cada valor desde el principio, sumando todas las cuentas: subida, dividendos, ventas y comisiones. Año a año, con su rentabilidad, su dividendo sobre lo que costó y su peso."
         busy={busy === "shares"}
         waiting={waiting}
         onSave={() => void shares()}
@@ -212,14 +212,14 @@ export function ReportsTab({ api, accounts, years, settings, busy, run, save }: 
       </Report>
       <Report
         title="Previsión y ahorro de empresa"
-        description="Cuánto hay en tu plan de pensiones y en otros ahorros, quién lo ha puesto y cuánto ha ganado."
+        description="Cuánto hay en tu plan de pensiones y en otros ahorros, quién lo ha puesto y cuánto ha ganado. Las aportaciones frente al límite que desgrava."
         busy={busy === "pension"}
         waiting={waiting}
         onSave={() => void pension()}
       />
       <Report
         title="Viviendas y vehículos"
-        description="Lo que valen frente a lo que costaron, y lo que cuesta cada uno al año y al mes."
+        description="Lo que valen frente a lo que costaron, y lo que cuesta cada uno al año y al mes. Año a año, su valor y su préstamo, y lo que ha costado en total."
         busy={busy === "goods"}
         waiting={waiting}
         onSave={() => void goods()}

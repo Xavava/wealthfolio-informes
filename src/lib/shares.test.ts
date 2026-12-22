@@ -94,6 +94,52 @@ describe("shares", () => {
     expect([doubtful, without]).toEqual([[], []]);
   });
 
+  it("tells what each year won, and its return when most was there at its start", async () => {
+    const [share] = (await readShares(fakeHost(world), NO_SETTINGS, NOW)).shares;
+    const years = share.years.map(({ year, start, end, gain, rate, dividends, cost }) => ({
+      year,
+      start,
+      end,
+      gain: Number(gain.toFixed(2)),
+      rate: rate && Number(rate.toFixed(4)),
+      dividends,
+      cost: Number(cost.toFixed(2)),
+    }));
+    expect(years).toEqual([
+      // Bought that year: no return.
+      { year: 2024, start: 0, end: 500, gain: 198, rate: undefined, dividends: 0, cost: 302 },
+      // The sale counts for the days it was not there; the dividends are no money put in.
+      {
+        year: 2025,
+        start: 500,
+        end: 608,
+        gain: 290.1,
+        rate: Number((290.1 / (500 - (178 * 121) / 365)).toFixed(4)),
+        dividends: 40,
+        cost: 279.4,
+      },
+      { year: 2026, start: 608, end: 640, gain: 32, rate: Number((32 / 608).toFixed(4)), dividends: 0, cost: 279.4 },
+    ]);
+    expect(years.reduce((all, { gain }) => all + gain, 0)).toBeCloseTo(share.total);
+    expect(share.sector).toBeUndefined();
+    const classified = {
+      ...world,
+      holdings: {
+        otra: [
+          holding("acme", 16, 40, {
+            instrument: {
+              id: "acme",
+              name: "Acme",
+              classifications: { sectors: [{ topLevelCategory: { name: "Utilities" } }] },
+            },
+          }),
+        ],
+      },
+    };
+    const [named] = (await readShares(fakeHost(classified), NO_SETTINGS, NOW)).shares;
+    expect(named.sector).toBe("Servicios públicos");
+  });
+
   it("gives what they were worth and what had been put at the end of each year", async () => {
     const { closings } = await readShares(fakeHost(world), NO_SETTINGS, NOW);
     expect(closings).toEqual([

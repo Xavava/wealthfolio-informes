@@ -1,10 +1,26 @@
-import { MONTHS_SHORT, dayAndMonth, longDate, monthIndex, shortDate, type Day } from "../lib/dates";
+import {
+  MONTHS_SHORT,
+  dayAndMonth,
+  longDate,
+  monthIndex,
+  monthName,
+  shortDate,
+  type Day,
+} from "../lib/dates";
 import { cents, euros, maskNumbers, number, percent, quantity } from "../lib/format";
 import type { Flow, Investments, Trade, Yield } from "../lib/investments";
 import { sum } from "../lib/settings";
 import { total } from "../lib/spending";
 import { splitText } from "../lib/statement";
-import type { CategoryYear, LabelledExpense, MonthlyAmounts, YearSummary } from "../lib/year";
+import {
+  UNUSUAL,
+  fixedByMonth,
+  unusualMonths,
+  type CategoryYear,
+  type LabelledExpense,
+  type MonthlyAmounts,
+  type YearSummary,
+} from "../lib/year";
 import { NO_SUBCATEGORY } from "../lib/filters";
 import { INCOME, OUTFLOW, columnChart, signedBars, type SignedRow } from "./charts";
 import { block, days, footerFor, isNothing, list } from "./common";
@@ -34,6 +50,7 @@ export async function yearPdf(summary: YearSummary, now: Day): Promise<Uint8Arra
     drawCategories(sheet, summary);
     drawLargest(sheet, summary);
     drawPayees(sheet, summary);
+    drawUsual(sheet, summary, title, period);
   }
 
   sheet.startPage(title, "Detalle por meses, en euros", true);
@@ -154,6 +171,131 @@ function drawChanges(sheet: Sheet, summary: YearSummary): void {
     },
     { up: OUTFLOW, down: INCOME, note: "Al lado, lo que más pesa en cada una" },
   );
+}
+
+/** Fixed and variable spending month by month, against the average and the unusual months. */
+function drawUsual(sheet: Sheet, summary: YearSummary, title: string, period: string): void {
+  const months = fixedByMonth(summary);
+  const someFixed = months.some(({ fixed }) => fixed > 0.005);
+  const averaged = summary.averageYears.length > 0;
+  const unusual = unusualMonths(summary);
+  if (!someFixed && !averaged && unusual.months.length === 0) return;
+  sheet.startPage(title, `Mes a mes y frente a otros años, ${period}`);
+  if (someFixed) drawFixedMonths(sheet, months);
+  if (averaged) drawAgainstAverage(sheet, summary);
+  if (unusual.months.length > 0) drawUnusual(sheet, summary, unusual);
+}
+
+function drawFixedMonths(sheet: Sheet, months: { fixed: number; variable: number }[]): void {
+  const height = mm(36);
+  const fixed = sum(months.map((month) => month.fixed));
+  const variable = sum(months.map((month) => month.variable));
+  sheet.heading("Fijos y variables mes a mes", height + mm(24), "Encima, la parte fija");
+  sheet.legend([
+    ["Fijos", INCOME],
+    ["Variables", OUTFLOW],
+  ]);
+  columnChart(
+    sheet,
+    months.map((month, index) => {
+      const spent = month.fixed + month.variable;
+      return {
+        label: MONTHS_SHORT[index],
+        values: [month.fixed, month.variable],
+        caption: spent > 0.005 ? percent(month.fixed / spent) : undefined,
+      };
+    }),
+    [INCOME, OUTFLOW],
+    { height, stacked: true },
+  );
+  const spent = fixed + variable;
+  sheet.paragraph(
+    `En total, ${euros(fixed)} fijos (${percent(fixed / spent)}) y ${euros(variable)} variables.`,
+  );
+  sheet.y -= mm(3);
+}
+
+const MOST_AGAINST = 5;
+
+function drawAgainstAverage(sheet: Sheet, summary: YearSummary): void {
+  const { categories, outflow, averageYears } = summary;
+  const changed = categories
+    .map((category) => ({ category, value: category.total - category.average }))
+    .filter(({ value }) => Math.abs(value) >= WORTH)
+    .sort((a, b) => b.value - a.value);
+  const up = changed.filter(({ value }) => value > 0).slice(0, MOST_AGAINST);
+  const down = changed.filter(({ value }) => value < 0).slice(-MOST_AGAINST);
+  const shown = [...up, ...down];
+  if (shown.length === 0) return;
+  const rows: SignedRow[] = shown.map(({ category, value }) => ({
+    name: category.name,
+    value,
+    note: `${number(category.total, 0)} € frente a ${number(category.average, 0)} €`,
+  }));
+  const average = sum(categories.map((category) => category.average));
+  const change = outflow - average;
+  const rest = change - sum(shown.map(({ value }) => value));
+  if (!isNothing(rest)) rows.push({ name: "Las demás categorías", value: rest });
+  const years = `${averageYears[0]} a ${averageYears.at(-1)}`;
+  signedBars(
+    sheet,
+    "Qué ha subido y qué ha bajado frente a la media",
+    rows,
+    { name: `Gastos, frente a la media de ${years}`, value: change },
+    {
+      up: OUTFLOW,
+      down: INCOME,
+      note: isPartial(summary) ? `Media de ${years}, hasta el mismo día` : `Media de ${years}`,
+    },
+  );
+}
+
+function drawUnusual(
+  sheet: Sheet,
+  summary: YearSummary,
+  { usual, months }: ReturnType<typeof unusualMonths>,
+): void {
+  const lastMonth = monthIndex(summary.to);
+  const partial = (month: number) =>
+    (month === lastMonth && isPartial(summary)) || (month === monthIndex(summary.from) && !summary.from.endsWith("-01-01"));
+  const name = (month: number) => {
+    const text = monthName(month);
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  };
+  block(
+    sheet,
+    "Los meses que se salen de lo normal",
+    {
+      columns: [
+        { title: "Mes", width: 28 },
+        { title: "Gastado", width: 24, align: "right" },
+        { title: "Frente a lo normal", width: 30, align: "right" },
+        { title: "", width: 4 },
+        { title: "Qué lo explica", width: 94 },
+      ],
+      rows: months.map(({ month, spent, usual: expected, causes }) => [
+        `${name(month)}${partial(month) ? "*" : ""}`,
+        euros(spent),
+        percent(spent / expected - 1, true),
+        "",
+        causes.map((cause) => `${cause.name} ${number(cause.change, 0, true)}`).join(" · "),
+      ]),
+      size: 8,
+    },
+    `Un mes normal: ${euros(usual)}`,
+    mm(12),
+  );
+  const some = months.some(({ month }) => partial(month));
+  sheet.paragraph(
+    [
+      `Los que se alejan más de un ${number(UNUSUAL * 100, 0)} % del gasto medio de un mes del año.`,
+      "Qué lo explica: las categorías que más se apartan de lo que suelen gastar en un mes.",
+      some ? "* Un mes con menos días se compara con la parte que le toca." : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+  sheet.y -= mm(3);
 }
 
 const PLACES = {

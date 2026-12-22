@@ -102,20 +102,20 @@ describe("shares", () => {
       ),
     );
 
-  it("takes a page for all of them and another for each one", async () => {
+  it("takes a page for all of them, another year by year and another for each one", async () => {
     const bought = activity("valores", "BUY", "2024-02-03T10:00:00Z", 100, {
       ...acme,
       quantity: "10",
       unitPrice: "10",
     });
-    expect(await pages(await draw([bought], { "2026-06-29": 12 }))).toBe(2);
+    expect(await pages(await draw([bought], { "2026-06-29": 12 }))).toBe(3);
     const paid = activity("valores", "DIVIDEND", "2025-02-03T10:00:00Z", 8, { ...acme, tax: "2" });
     const sold = activity("valores", "SELL", "2025-03-03T10:00:00Z", 60, {
       ...acme,
       quantity: "5",
       unitPrice: "12",
     });
-    expect(await pages(await draw([bought, paid, sold], { "2024-02-03": 10, "2026-06-29": 12 }))).toBe(2);
+    expect(await pages(await draw([bought, paid, sold], { "2024-02-03": 10, "2026-06-29": 12 }))).toBe(3);
   });
 
   it("draws one bought today", async () => {
@@ -125,12 +125,13 @@ describe("shares", () => {
 });
 
 describe("pension", () => {
-  it("fits in a page, also when some money was taken out", async () => {
+  it("adds the limit and the returns side by side to the page, also with money taken out", async () => {
     const origin = { before: 0, company: 100, me: 20, earned: -5, taken: -10 };
     const year = { day: NOW, value: 105, moved: origin, until: origin, yield: -0.04, units: 10 };
     const unit = { price: { day: NOW, value: 10.5 }, paid: 11 };
     const products = ["Plan", "Otro"].map((name) => ({ name, years: [year], last: NOW, unit }));
-    expect(await pages(await pensionPdf({ now: NOW, products }))).toBe(1);
+    expect(await pages(await pensionPdf({ now: NOW, products }))).toBe(2);
+    expect(await pages(await pensionPdf({ now: NOW, products: products.slice(1) }))).toBe(1);
     const nothing = { ...year, value: 0, moved: NO_ORIGIN, until: NO_ORIGIN, yield: undefined };
     const empty = [{ name: "Plan", years: [nothing], last: NOW }];
     expect(await pages(await pensionPdf({ now: NOW, products: empty }))).toBe(1);
@@ -138,14 +139,33 @@ describe("pension", () => {
 });
 
 describe("goods", () => {
-  it("draws them with what they cost, and without it", async () => {
+  it("draws them with what they cost, and year by year when there is a past", async () => {
     const good = { id: "coche", group: "Vehículo" as const, name: "Coche", day: NOW, value: 8000 };
-    expect(await pages(await goodsPdf({ now: NOW, goods: [good], costs: [], apart: [] }))).toBe(1);
+    const alone = { now: NOW, goods: [good], costs: [], history: [{ good, years: [], loans: [] }], apart: [] };
+    expect(await pages(await goodsPdf(alone))).toBe(1);
     const car = { ...good, bought: "2024-06-30", price: 10000 };
     const rows = [{ name: "Gasolina", years: [0, 900, -20], monthly: 70 }];
-    const cost = { good: car, years: [2024, 2025, 2026], rows, monthly: 70, since: { spent: 880, months: 24 } };
-    const report = { now: NOW, goods: [car], costs: [cost], apart: [expense(5000)] };
-    expect(await pages(await goodsPdf(report))).toBe(1);
+    const cost = {
+      good: car,
+      years: [2024, 2025, 2026],
+      rows,
+      monthly: 70,
+      since: { spent: 880, months: 24 },
+      spent: 880,
+      spentFrom: "2024-07-01",
+    };
+    const history = {
+      good: car,
+      years: [
+        { year: 2024, start: 10000, end: 9000 },
+        { year: 2025, start: 9000, end: 8400 },
+        { year: 2026, start: 8400, end: 8000 },
+      ],
+      loans: [{ year: 2024, name: "Préstamo", owed: 0, lent: 5000, paid: 1100, interest: 100, left: 4000 }],
+      interest: 100,
+    };
+    const report = { now: NOW, goods: [car], costs: [cost], history: [history], apart: [expense(5000)] };
+    expect(await pages(await goodsPdf(report))).toBe(2);
   });
 });
 
@@ -153,6 +173,7 @@ describe("financial state", () => {
   const state = {
     now: snapshot(NOW, 1000),
     lastYear: snapshot("2025-12-31", 0),
+    yearAgo: snapshot("2025-06-30", 0),
     causes: { ...NO_CAUSES, saved: 1200, vehicle: -200 },
     extraordinaryDays: [],
     monthlyExpenses: 0,
@@ -165,7 +186,7 @@ describe("financial state", () => {
     goods: [],
   };
 
-  it("takes one page for the summary and another for the detail, if there is any", async () => {
+  it("takes a page for the summary, another to compare and another for the detail", async () => {
     expect(await pages(await financialStatePdf(state))).toBe(1);
     const full = {
       ...state,
@@ -188,6 +209,13 @@ describe("financial state", () => {
       ],
     };
     expect(await pages(await financialStatePdf(full))).toBe(2);
+    const compared = {
+      ...full,
+      yearAgo: snapshot("2025-06-30", 800),
+      now: { ...full.now, groups: { ...full.now.groups, Acciones: 360 }, assets: 1360, total: 1360 },
+      goods: [{ id: "casa", group: "Inmuebles" as const, name: "Vivienda habitual", day: NOW, value: 0 }],
+    };
+    expect(await pages(await financialStatePdf(compared))).toBe(3);
   });
 });
 
@@ -220,7 +248,7 @@ describe("year report", () => {
     expect(await widths(await yearPdf(empty, NOW))).toEqual([595, 842]);
   });
 
-  it("prints the summary upright and the months lying down, as many as it needs", async () => {
+  it("prints the summary upright, then month by month, and the months lying down", async () => {
     const full = {
       ...empty,
       year: 2025,
@@ -235,6 +263,8 @@ describe("year report", () => {
       months: twelve.map(() => ({ income: 100, outflow: 50, saved: 15 })),
       categories: Array.from({ length: 10 }, (_, index) => ({
         ...row(`Categoría ${index}`),
+        // April is unusual.
+        ...(index === 0 ? { months: twelve.map((value, month) => (month === 3 ? 200 : value)), total: 310 } : {}),
         previous: 100 + index,
         average: 90,
         fixed: index < 4,
@@ -259,7 +289,7 @@ describe("year report", () => {
         ],
       },
     };
-    expect(await widths(await yearPdf(full, NOW))).toEqual([595, 595, 842, 842, 842]);
+    expect(await widths(await yearPdf(full, NOW))).toEqual([595, 595, 595, 842, 842, 842]);
   });
 });
 
