@@ -174,7 +174,7 @@ export function ReportsTab({ api, accounts, years, settings, busy, run, save }: 
       </Report>
       <Report
         title="Evolución financiera"
-        description="De dónde viene el cambio de tu patrimonio cada año: ahorro, inversiones e inmuebles."
+        description="De dónde viene el cambio de tu patrimonio cada año: ahorro, inversiones e inmuebles. Mes a mes, de dónde viene el dinero, gastos fijos, rentabilidad de cada inversión y préstamos."
         busy={busy === "evolution"}
         waiting={waiting}
         onSave={() => void evolution()}

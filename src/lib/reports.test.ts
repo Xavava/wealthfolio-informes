@@ -382,6 +382,7 @@ describe("year", () => {
       [refund.id]: { payee: "Súper", categoryIds: ["market"], spent: -20 },
       [gone.id]: { spent: 40, unlinked: true },
       [salary.id]: { categoryIds: ["cat_income_salary"] },
+      [prize.id]: { categoryIds: ["prize"] },
       [bonus.id]: {},
       [car.id]: { categoryIds: ["car"], spent: 9000 },
     },
@@ -494,7 +495,13 @@ describe("year", () => {
 
   it("gives each year with its categories", async () => {
     const years = await readYears(host, settings, ["banco"], 2025, NOW);
-    expect(years.map(({ categories, ...rest }) => ({ ...rest, categories: [...categories] }))).toEqual([
+    expect(
+      years.map(({ categories, sources, ...rest }) => ({
+        ...rest,
+        categories: [...categories],
+        sources: [...sources],
+      })),
+    ).toEqual([
       {
         year: 2025,
         income: 1900,
@@ -506,6 +513,7 @@ describe("year", () => {
           ["Alimentación", 200],
           ["Vivienda", 960],
         ],
+        sources: [["Nómina", 1900]],
       },
       {
         year: 2026,
@@ -519,6 +527,11 @@ describe("year", () => {
           ["Vivienda", 50],
           [NO_CATEGORY, 40],
           ["Automóvil", 0],
+        ],
+        // The prize is extraordinary: nothing of it is left.
+        sources: [
+          ["Nómina", 2000],
+          ["Premios", 0],
         ],
       },
     ]);
@@ -597,7 +610,9 @@ describe("causes", () => {
 
   it("explains the whole change of each year", async () => {
     const wealth = await readWealth(host, settings, NOW);
-    const [first, second] = await readEvolution(host, wealth, 2025);
+    const {
+      changes: [first, second],
+    } = await readEvolution(host, wealth, 2025);
     expect(first.causes).toEqual({
       saved: 8000,
       extraordinaryIncome: 0,
@@ -620,10 +635,52 @@ describe("causes", () => {
     }
   });
 
+  it("follows the wealth month by month, and what each group, loan and kind of expense did", async () => {
+    const wealth = await readWealth(host, settings, NOW);
+    const { changes, months, fixed } = await readEvolution(host, wealth, 2025);
+    const [first, second] = changes;
+    expect(months.map(({ day }) => day)).toEqual([
+      "2024-12-31",
+      ...["01-31", "02-28", "03-31", "04-30", "05-31", "06-30"].map((day) => `2025-${day}`),
+      ...["07-31", "08-31", "09-30", "10-31", "11-30", "12-31"].map((day) => `2025-${day}`),
+      ...["01-31", "02-28", "03-31", "04-30", "05-31"].map((day) => `2026-${day}`),
+      NOW,
+    ]);
+    for (const { money, invested, goods, total } of months) {
+      expect(money + invested + goods).toBeCloseTo(total, 6);
+    }
+    expect(months[12].total).toBe(first.closing.total);
+    expect(months.at(-1)!.total).toBe(second.closing.total);
+    // The shares and the plan, with what was put in them.
+    expect(months[12].invested).toBe(1100 + 305);
+    // The car less what was owed on it, and the house.
+    expect(months[12].goods).toBe(190000 + 10000 - 6000);
+
+    // 1.000 put in on 10 April won 100 in the year.
+    expect(first.returns.Acciones).toBeCloseTo(100 / ((1000 * 266) / 365), 6);
+    expect(second.returns).toEqual({
+      Acciones: expect.closeTo(100 / 1100, 6),
+      Letras: undefined,
+      Previsión: expect.closeTo(5 / 305, 6),
+    });
+    expect([first.months, second.months]).toEqual([12, (12 * 181) / 365]);
+    expect(fixed).toEqual(NO_SETTINGS.fixed);
+    expect([first.fixed, second.fixed]).toEqual([2000, 0]);
+    // A loan with no terms: only its balances are known.
+    expect(first.loans).toEqual([
+      { name: "Préstamo", owed: 0, lent: 6000, paid: 0, interest: undefined, left: 6000 },
+    ]);
+    expect(second.loans).toEqual([
+      { name: "Préstamo", owed: 6000, lent: 0, paid: 1500, interest: undefined, left: 4500 },
+    ]);
+  });
+
   it("gives the same causes in the financial state", async () => {
     const wealth = await readWealth(host, settings, NOW);
     const state = await readFinancialState(host, wealth);
-    const [, second] = await readEvolution(host, wealth, 2025);
+    const {
+      changes: [, second],
+    } = await readEvolution(host, wealth, 2025);
     expect(state.causes).toEqual(second.causes);
     expect(state.debts).toEqual(["Préstamo"]);
     expect(state.home).toBeUndefined();
@@ -687,5 +744,35 @@ describe("causes", () => {
     const half = [{ day: "2026-07-02", amount: 100 }];
     expect(returnOn(15, 100, half, from, to)).toBeCloseTo(0.1, 3);
     expect(returnOn(5, 0, [], from, to)).toBeUndefined();
+  });
+});
+
+describe("sources of income", () => {
+  const prize = activity("banco", "DEPOSIT", "2026-03-01T10:00:00Z", 5000);
+  const host = fakeHost({
+    accounts: [bank],
+    activities: [prize],
+    details: { [prize.id]: { categoryIds: ["prize"] } },
+    categories: [
+      category("salary", "Nómina", "income_sources"),
+      category("prize", "Premios", "income_sources"),
+    ],
+    spending: [
+      { day: "2026-01-31", categoryId: "salary", amount: 2000, income: true },
+      { day: "2026-03-01", categoryId: "prize", amount: 5500, income: true },
+    ],
+  });
+
+  it("leaves the extraordinary incomes out of their source", async () => {
+    const settings = {
+      ...NO_SETTINGS,
+      extraordinary: [{ id: prize.id, day: "2026-03-01", amount: 5000 }],
+    };
+    const [year] = await readYears(host, settings, ["banco"], 2026, NOW);
+    expect(year.income).toBe(2500);
+    expect([...year.sources]).toEqual([
+      ["Nómina", 2000],
+      ["Premios", 500],
+    ]);
   });
 });

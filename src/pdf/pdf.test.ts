@@ -8,6 +8,7 @@ import { readStatement } from "../lib/statement";
 import { account, activity, category, fakeHost } from "../test/fakeHost";
 import { axisFor, ticksFor } from "./charts";
 import { evolutionPdf } from "./evolution";
+import { monthEnds } from "../lib/evolution";
 import { goodsPdf } from "./goods";
 import { pensionPdf } from "./pension";
 import { sharesPdf } from "./shares";
@@ -263,29 +264,54 @@ describe("year report", () => {
 });
 
 describe("evolution", () => {
-  const change = (year: number, outflow: number) => ({
-    year,
-    before: snapshot(`${year - 1}-12-31`, 100),
-    closing: snapshot(year === 2026 ? NOW : `${year}-12-31`, 200),
-    totals: {
+  const change = (year: number, outflow: number) => {
+    const closing = snapshot(year === 2026 ? NOW : `${year}-12-31`, 200);
+    return {
       year,
-      income: outflow ? 1000 : 0,
-      outflow,
-      extraordinaryIncome: 0,
-      extraordinaryExpenses: 0,
-      whole: true,
-      categories: new Map(outflow ? [["Casa", outflow]] : []),
-    },
-    causes: { ...NO_CAUSES, saved: 1000 - outflow },
-    gains: { Acciones: 10, Letras: 0, Previsión: 0 },
-    shareReturn: 0.1,
+      before: snapshot(`${year - 1}-12-31`, 100),
+      closing: {
+        ...closing,
+        groups: { ...closing.groups, Acciones: 150 },
+        contributed: { ...closing.contributed, Acciones: 120 },
+      },
+      totals: {
+        year,
+        income: outflow ? 1000 : 0,
+        outflow,
+        extraordinaryIncome: 0,
+        extraordinaryExpenses: 0,
+        whole: true,
+        categories: new Map(outflow ? [["Casa", outflow]] : []),
+        sources: new Map(outflow ? [["Nómina", 900], ["Regalos", 100]] : []),
+      },
+      causes: { ...NO_CAUSES, saved: 1000 - outflow },
+      gains: { Acciones: 10, Letras: 0, Previsión: 0 },
+      returns: { Acciones: 0.1, Letras: undefined, Previsión: undefined },
+      months: 12,
+      fixed: outflow / 4,
+      loans:
+        year === 2025
+          ? [{ name: "Préstamo", owed: 500, lent: 0, paid: 520, interest: 20, left: 0 }]
+          : [],
+    };
+  };
+  const evolution = (changes: ReturnType<typeof change>[]) => ({
+    changes,
+    months: monthEnds(changes[0].year, changes.at(-1)!.closing.day).map((day, index) => ({
+      day,
+      money: 100 + index,
+      invested: 50,
+      goods: 0,
+      total: 150 + index,
+    })),
+    fixed: ["Casa"],
   });
 
-  it("takes three pages, or two when nothing was spent", async () => {
+  it("takes five pages, or three when nothing was earned or spent", async () => {
     // More was spent than earned in 2025: that column goes below zero.
     const changes = [change(2024, 400), change(2025, 1300), change(2026, 500)];
-    expect(await pages(await evolutionPdf(changes))).toBe(3);
-    expect(await pages(await evolutionPdf([change(2026, 0)]))).toBe(2);
+    expect(await pages(await evolutionPdf(evolution(changes)))).toBe(5);
+    expect(await pages(await evolutionPdf(evolution([change(2026, 0)])))).toBe(3);
   });
 });
 

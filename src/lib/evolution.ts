@@ -1,10 +1,31 @@
-import { causesOf, gainOf, readOwnTransfers, type Causes, type InvestedGroup } from "./causes";
-import { addDays, daysBetween, yearOf, yearStart, type Day } from "./dates";
+import {
+  INVESTED,
+  causesOf,
+  gainOf,
+  readOwnTransfers,
+  type Causes,
+  type InvestedGroup,
+} from "./causes";
+import { addDays, daysBetween, monthEnd, yearEnd, yearOf, yearStart, type Day } from "./dates";
 import { mapLimited, type ReportsHost } from "./host";
+import { loanInterest, loanStart } from "./loans";
 import { groupOf, sum } from "./settings";
 import { total } from "./spending";
-import { readClosings, type Snapshot, type Wealth } from "./wealth";
+import { assetValue, readClosings, snapshot, type Snapshot, type Wealth } from "./wealth";
 import { readYears, type YearTotals } from "./year";
+
+/** What happened to a loan in a year. */
+export interface LoanYear {
+  name: string;
+  /** What was owed when the year began, and what was lent during it. */
+  owed: number;
+  lent: number;
+  paid: number;
+  /** The part of `paid` that was interest. Unknown when Wealthfolio does not work it out. */
+  interest?: number;
+  /** What was still owed at its end. */
+  left: number;
+}
 
 /** What happened to the wealth in a year, and why. */
 export interface YearChange {
@@ -14,8 +35,32 @@ export interface YearChange {
   totals: YearTotals;
   causes: Causes;
   gains: Record<InvestedGroup, number>;
-  /** What the shares won for each euro there was in them. Unknown when there were none. */
-  shareReturn?: number;
+  /** What each group won for each euro there was in it. Unknown when there was nothing. */
+  returns: Record<InvestedGroup, number | undefined>;
+  /** How many months the year has had: twelve, or fewer while it goes on. */
+  months: number;
+  /** The spending in the categories the user said have to be paid in any case. */
+  fixed: number;
+  loans: LoanYear[];
+}
+
+/** The wealth at the end of a month, in three parts that make it whole. */
+export interface MonthEnd {
+  day: Day;
+  /** The accounts less the cards and the debts of nothing in particular. */
+  money: number;
+  invested: number;
+  /** Houses, vehicles and the rest, less what is owed on them. */
+  goods: number;
+  total: number;
+}
+
+export interface Evolution {
+  changes: YearChange[];
+  /** From the end of the year before the first one until today. */
+  months: MonthEnd[];
+  /** The categories the user said have to be paid in any case. */
+  fixed: string[];
 }
 
 interface Contribution {
@@ -23,13 +68,14 @@ interface Contribution {
   amount: number;
 }
 
-/** The money that reached or left the shares each day, whatever account they are in. */
-async function readShareFlows(
+/** The money that reached or left a group each day, whatever account it is in. */
+async function readFlows(
   host: ReportsHost,
   { accounts, settings }: Wealth,
+  group: InvestedGroup,
   range: { from: Day; to: Day },
 ): Promise<Contribution[]> {
-  const holding = accounts.filter((account) => groupOf(account, settings) === "Acciones");
+  const holding = accounts.filter((account) => groupOf(account, settings) === group);
   const byDay = new Map<Day, number>();
   await mapLimited(holding, async ({ id }) => {
     const valuations = await host.portfolio.getHistoricalValuations(
@@ -75,20 +121,76 @@ export function returnOn(
   return base >= 1 ? gain / base : undefined;
 }
 
+export function monthEndOf(closing: Snapshot): MonthEnd {
+  const { day, groups, loans, total: all } = closing;
+  const goods = sum(
+    (["Inmuebles", "Vehículo", "Otros bienes"] as const).map((group) => groups[group] - loans[group]),
+  );
+  const invested = sum(INVESTED.map((group) => groups[group]));
+  return { day, money: all - goods - invested, invested, goods, total: all };
+}
+
+/** The last day of every month from the end of `firstYear - 1` until today, which ends the list. */
+export function monthEnds(firstYear: number, now: Day): Day[] {
+  const days = [yearEnd(firstYear - 1)];
+  for (let year = firstYear; year <= yearOf(now); year += 1) {
+    for (let month = 0; month < 12; month += 1) {
+      const day = monthEnd(year, month);
+      if (day >= now) return [...days, now];
+      days.push(day);
+    }
+  }
+  return [...days, now];
+}
+
+/** The months a year has had until `day`: twelve when it is over. */
+export const monthsIn = (year: number, day: Day): number =>
+  (12 * (daysBetween(yearStart(year), day) + 1)) /
+  (daysBetween(yearStart(year), yearEnd(year)) + 1);
+
+/** What was owed on each loan, lent, paid and left in a year. */
+function loansIn({ assets, now }: Wealth, from: Day, to: Day): LoanYear[] {
+  return assets
+    .filter(({ group }) => group === "Deudas")
+    .flatMap((asset): LoanYear[] => {
+      const { metadata, name } = asset.holding;
+      const start = loanStart(metadata, asset.known);
+      const lent = start && start.day > from && start.day <= to ? start.value : 0;
+      const owed = -assetValue(asset, from, now);
+      const left = -assetValue(asset, to, now);
+      if (owed + lent < 0.005 && left < 0.005) return [];
+      const interest = loanInterest(metadata, asset.known, from, to);
+      return [{ name, owed, lent, left, interest, paid: owed + lent - left + (interest ?? 0) }];
+    });
+}
+
 export async function readEvolution(
   host: ReportsHost,
   wealth: Wealth,
   firstYear: number,
-): Promise<YearChange[]> {
+): Promise<Evolution> {
   const { accounts, settings, now } = wealth;
   const ids = accounts.map(({ id }) => id);
   const closings = await readClosings(host, wealth, firstYear);
-  const [years, own, flows] = await Promise.all([
+  const flowRange = { from: addDays(yearStart(firstYear), -1), to: now };
+  const known = new Map(closings.map((closing) => [closing.day, closing]));
+  const [years, own, flows, others] = await Promise.all([
     readYears(host, settings, ids, firstYear, now),
     readOwnTransfers(host, accounts, settings, { from: yearStart(firstYear), to: now }),
-    readShareFlows(host, wealth, { from: addDays(yearStart(firstYear), -1), to: now }),
+    Promise.all(INVESTED.map((group) => readFlows(host, wealth, group, flowRange))),
+    mapLimited(
+      monthEnds(firstYear, now).filter((day) => !known.has(day)),
+      (day) => snapshot(host, wealth, day),
+      2,
+    ),
   ]);
-  return closings.slice(1).map((closing, index) => {
+  for (const other of others) known.set(other.day, other);
+  const flowsOf = Object.fromEntries(INVESTED.map((group, index) => [group, flows[index]])) as Record<
+    InvestedGroup,
+    Contribution[]
+  >;
+
+  const changes = closings.slice(1).map((closing, index): YearChange => {
     const before = closings[index];
     const year = yearOf(closing.day);
     const totals = years[index];
@@ -97,6 +199,8 @@ export async function readEvolution(
       Letras: gainOf("Letras", before, closing),
       Previsión: gainOf("Previsión", before, closing),
     };
+    const returnOf = (group: InvestedGroup) =>
+      returnOn(gains[group], before.groups[group], flowsOf[group], before.day, closing.day);
     return {
       year,
       before,
@@ -107,7 +211,19 @@ export async function readEvolution(
         own: total(own.filter(({ day }) => yearOf(day) === year)),
       }),
       gains,
-      shareReturn: returnOn(gains.Acciones, before.groups.Acciones, flows, before.day, closing.day),
+      returns: {
+        Acciones: returnOf("Acciones"),
+        Letras: returnOf("Letras"),
+        Previsión: returnOf("Previsión"),
+      },
+      months: monthsIn(year, closing.day),
+      fixed: sum(settings.fixed.map((name) => totals.categories.get(name) ?? 0)),
+      loans: loansIn(wealth, before.day, closing.day),
     };
   });
+  return {
+    changes,
+    months: [...known.values()].sort((a, b) => a.day.localeCompare(b.day)).map(monthEndOf),
+    fixed: settings.fixed,
+  };
 }

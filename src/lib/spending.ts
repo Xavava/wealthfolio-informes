@@ -5,6 +5,7 @@ import { mapLimited, readDetails, type ReportsHost } from "./host";
 import { extraordinaryIn, sum, type Extraordinary, type Settings } from "./settings";
 
 const SPENDING = "spending_categories";
+const INCOME = "income_sources";
 /** Wealthfolio's own category for the salary: it stays the same when it is renamed. */
 const SALARY = "cat_income_salary";
 
@@ -113,6 +114,28 @@ async function readSetApart(
   );
   const ids = new Set(marked.map(({ id }) => id));
   return read.flatMap(({ expenses }) => expenses).filter(({ id }) => ids.has(id));
+}
+
+/**
+ * The source of each income the user set apart, by its id, as Wealthfolio has it
+ * now. One without a source, or that is gone, is not there.
+ */
+export async function readSourcesOf(
+  host: ReportsHost,
+  accountIds: string[],
+  marked: Extraordinary[],
+): Promise<Map<string, string>> {
+  const days = [...new Set(marked.map(({ day }) => day))];
+  const read = await mapLimited(days, (day) => readDetails(host, accountIds, { from: day, to: day }));
+  const ids = new Set(marked.map(({ id }) => id));
+  const sources = new Map<string, string>();
+  for (const item of read.flatMap((details) => [...details.values()])) {
+    const [source] = [...item.splits, ...item.assignments].filter(
+      ({ taxonomyId }) => taxonomyId === INCOME,
+    );
+    if (ids.has(item.id) && source) sources.set(item.id, source.categoryId);
+  }
+  return sources;
 }
 
 /** What Wealthfolio's report says of some days, with the extraordinary set apart. */

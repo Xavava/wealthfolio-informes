@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.0] - 2026-12-22
+
+- Evolución financiera, más completa: el patrimonio al final de cada mes, y aparte el dinero y las
+  inversiones; lo aportado a cada inversión frente a lo que vale; de dónde viene el dinero cada año,
+  con su media; los gastos fijos y variables y la parte de los ingresos que se lleva cada uno; la
+  rentabilidad de las Letras y de la previsión, como la de las acciones; los meses de gasto que cubren
+  las cuentas al cierre de cada año; y los préstamos, con lo pagado y sus intereses.
+- No pide ningún permiso nuevo.
+
 ## [0.6.0] - 2026-12-22
 
 - Resumen anual: se puede sacar el año entero o un solo mes, también el que está en curso. El de un

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays, dayEnd, dayStart, localDay, longDate, periodRange, yearBefore } from "./dates";
 import { euros, maskNumbers, number, pdfName, percent, quantity, whole } from "./format";
-import { loanBalance } from "./loans";
+import { loanBalance, loanInterest } from "./loans";
 
 describe("format", () => {
   it("writes amounts in Spanish style", () => {
@@ -138,5 +138,13 @@ describe("loans", () => {
   it("reads the terms when Wealthfolio keeps them as text", () => {
     const text = { ...metadata, loan_projection: JSON.stringify(metadata.loan_projection) };
     expect(loanBalance(text, [], "2024-03-10")).toBe(999);
+  });
+
+  it("adds up the interest of the payments in some days", () => {
+    // 12 in February and 11 in March.
+    expect(loanInterest(metadata, [], "2023-12-31", "2024-03-10")).toBe(23);
+    expect(loanInterest(metadata, [], "2024-02-10", "2024-03-10")).toBe(11);
+    // Without terms, only the balances are known.
+    expect(loanInterest(null, [{ day: "2020-01-01", value: 900 }], "2019-12-31", "2020-12-31")).toBeUndefined();
   });
 });

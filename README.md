@@ -25,7 +25,7 @@ que tengas apuntado: no sirven como documento fiscal ni como consejo de inversi�
 
 ## Instalación
 
-1. Descarga `wealthfolio-informes-addon-0.6.0.zip` de la página *Releases*.
+1. Descarga `wealthfolio-informes-addon-0.7.0.zip` de la página *Releases*.
 2. En Wealthfolio, ve a **Ajustes → Complementos**, pulsa **Instalar desde archivo** y elige el zip.
 3. Abre «Informes» en el menú y repasa la pestaña «Ajustes» antes de sacar el primero.
 
@@ -37,7 +37,7 @@ que tengas apuntado: no sirven como documento fiscal ni como consejo de inversi�
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Estado financiero**             | Qué tienes hoy y cuándo puedes usarlo, cuántos meses de gasto cubren tus cuentas, por qué ha cambiado tu patrimonio en el año y las próximas fechas; detrás, el detalle de cada cosa                                                 |
 | **Resumen anual**                 | En qué has gastado, qué ha cambiado frente al año anterior y a la media de tres, los gastos fijos y los variables, los mayores, adónde ha ido el ahorro y lo que han dado las inversiones; detrás, los meses. O un solo mes, frente al año anterior y a la media de 12 meses                 |
-| **Evolución financiera**          | De dónde viene el cambio de tu patrimonio cada año, qué parte de los ingresos has ahorrado, cuánto han ganado las inversiones y en qué has gastado                                                                                   |
+| **Evolución financiera**          | De dónde viene el cambio de tu patrimonio cada año, qué parte de los ingresos has ahorrado, cuánto han ganado las inversiones y en qué has gastado. Mes a mes, de dónde viene el dinero, gastos fijos, préstamos |
 | **Acciones**                      | Cuánto ha ganado cada valor desde el principio, sumando todas las cuentas por las que ha pasado: subida, dividendos, ventas, comisiones e impuestos; detrás, una hoja de cada uno con su precio, tus compras y todos sus movimientos |
 | **Previsión y ahorro de empresa** | Cuánto hay en tu plan de pensiones y en otros ahorros, cuánto ha puesto la empresa, cuánto tú y cuánto ha ganado cada año                                                                                                            |
 | **Viviendas y vehículos**         | Lo que valen frente a lo que costaron, y lo que cuesta cada uno cada año y al mes                                                                                                                                                    |
@@ -117,8 +117,13 @@ Se guardan en el propio add-on.
 - A un inmueble o a un vehículo se le resta lo que quedaba por pagar del préstamo que tenga enlazado
   en Wealthfolio.
 - Lo que han ganado las inversiones es lo que ha subido su valor menos lo que se ha puesto en ellas.
-  La rentabilidad de las acciones divide eso entre lo que había de media en el año, contando la fecha
-  de cada aportación.
+  La rentabilidad de cada grupo (acciones, Letras y previsión) divide eso entre lo que había de media
+  en el año, contando la fecha de cada aportación.
+- Lo aportado a una inversión es lo que ha entrado en ella menos lo que ha salido, como lo cuenta
+  Wealthfolio.
+- Los gastos fijos son los de las categorías marcadas en los Ajustes.
+- Lo pagado de un préstamo en un año es lo que bajó su deuda más los intereses. Los intereses solo se
+  conocen en los préstamos que Wealthfolio calcula solo, con cuotas mensuales a interés fijo.
 - La ganancia de una acción es lo que valen las que quedan menos lo que costaron, más lo ganado o
   perdido al vender, más los dividendos que han llegado, menos las comisiones e impuestos cobrados
   aparte. Al vender salen primero las más antiguas, sin importar en qué cuenta estén. Los cupones de
@@ -137,7 +142,7 @@ Se guardan en el propio add-on.
   marcados como extraordinarios. «Al mes» es la media de los últimos doce meses.
 - La vivienda habitual se reconoce por su nombre: tiene que llevar la palabra «habitual».
 - Los meses de gasto cubiertos son el saldo de las cuentas entre el gasto medio de los últimos doce
-  meses, sin los extraordinarios.
+  meses, sin los extraordinarios. En la evolución, entre el gasto medio de cada año.
 - Un año solo entra en las medias y en las comparaciones si hay gastos apuntados desde enero.
 - Un traspaso que no está vinculado con el de la otra cuenta cuenta como gasto en Wealthfolio. El
   resumen anual avisa si hay alguno.

@@ -7,6 +7,9 @@ import { INK, LEFT, MUTED, hex, mm, type Sheet } from "./sheet";
 
 export const INCOME = hex("#257de0");
 export const OUTFLOW = hex("#f47230");
+/** What the investments are worth, and what was put in them. */
+export const INVESTED = hex("#3d8a5c");
+export const PUT = hex("#8a8a8a");
 
 /** One group of columns: side by side, or one on top of another. */
 export interface Columns {
@@ -162,6 +165,51 @@ export function lineChart(
     1.4,
   );
   for (const { day, value, color } of marks) sheet.dot(x(day), y(value), color);
+  sheet.y = floor - mm(12);
+}
+
+/** Several values over the same days, each in its colour. They may go below zero. */
+export function linesChart(
+  sheet: Sheet,
+  series: { values: KnownValue[]; color: Color }[],
+  { height }: { height: number },
+): void {
+  const all = series.flatMap(({ values }) => values.map(({ value }) => value));
+  const highest = Math.max(0, ...all);
+  const lowest = Math.max(0, ...all.map((value) => -value));
+  const { step } = axisFor(Math.max(highest, lowest));
+  const lines = (value: number) => Math.ceil(value / step - 1e-9);
+  const below = lines(lowest);
+  const above = Math.max(lines(highest), below ? 0 : 1);
+  const scale = height / ((above + below) * step);
+  const left = LEFT + LABELS;
+  const width = sheet.content - LABELS;
+  const floor = sheet.y - height;
+  const base = floor + below * step * scale;
+  const days = series.flatMap(({ values }) => values.map(({ day }) => day)).sort();
+  const [from, to] = [days[0], days.at(-1)!];
+  const span = daysBetween(from, to) || 1;
+  const x = (day: Day) => left + (daysBetween(from, day) / span) * width;
+  for (let line = -below; line <= above; line += 1) {
+    const at = base + line * step * scale;
+    sheet.line(at, line === 0 ? MUTED : undefined, line === 0 ? 0.6 : 0.5, left, left + width);
+    sheet.text(left - mm(1.5), at - 2.5, number(line * step, decimalsOf(step)), {
+      size: 7.5,
+      color: MUTED,
+      align: "right",
+    });
+  }
+  for (const { day, label } of ticksFor(from, to)) {
+    sheet.rectangle(x(day), floor - 3, 0.5, 3, MUTED);
+    sheet.text(x(day), floor - mm(4), label, { size: 8, color: MUTED, align: "center" });
+  }
+  for (const { values, color } of series) {
+    sheet.path(
+      values.map(({ day, value }) => [x(day), base + value * scale]),
+      color,
+      1.4,
+    );
+  }
   sheet.y = floor - mm(12);
 }
 

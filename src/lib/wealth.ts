@@ -181,7 +181,8 @@ async function accountValue(
   };
 }
 
-function assetValue({ holding, group, known }: Asset, day: Day, now: Day): number {
+/** What a thing is worth on a day; what is owed is negative. */
+export function assetValue({ holding, group, known }: Asset, day: Day, now: Day): number {
   if (group !== "Deudas") return valueOn(known, day)?.value ?? 0;
   if (day === now) return -Math.abs(Number(holding.marketValue));
   return -loanBalance(holding.metadata, known, day);

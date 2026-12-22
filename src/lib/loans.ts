@@ -21,6 +21,34 @@ export const valueOn = (values: KnownValue[], day: Day): KnownValue | undefined 
 const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const parsed = (value: unknown): unknown => (typeof value === "string" ? JSON.parse(value) : value);
 
+/** The loans Wealthfolio works out by itself: monthly payments at a fixed rate. */
+function projectionOf(metadata: Record<string, unknown> | null | undefined): Projection | undefined {
+  const projection = parsed(metadata?.loan_projection) as Projection | undefined;
+  const events = parsed(metadata?.loan_events) as unknown[] | undefined;
+  if (
+    !projection ||
+    metadata?.tracking_mode === "manual" ||
+    (projection.frequency ?? "monthly") !== "monthly" ||
+    (projection.interestMethod ?? "nominal_periodic") !== "nominal_periodic" ||
+    events?.length
+  ) {
+    return undefined;
+  }
+  return projection;
+}
+
+/** What was lent and when: from the loan's details, or else its first known balance. */
+export function loanStart(
+  metadata: Record<string, unknown> | null | undefined,
+  known: KnownValue[],
+): KnownValue | undefined {
+  const origin = metadata?.origination_date as Day | undefined;
+  const original = Number(metadata?.original_amount ?? Number.NaN);
+  return origin && Number.isFinite(original) && !(known[0]?.day <= origin)
+    ? { day: origin, value: original }
+    : known[0];
+}
+
 /**
  * What was owed on a day. Wealthfolio works out the balance of a loan with
  * automatic payments and does not hand its past to add-ons, so this repeats the
@@ -32,25 +60,38 @@ export function loanBalance(
   known: KnownValue[],
   day: Day,
 ): number {
-  const recorded = valueOn(known, day)?.value ?? 0;
-  const projection = parsed(metadata?.loan_projection) as Projection | undefined;
-  const events = parsed(metadata?.loan_events) as unknown[] | undefined;
-  if (
-    !projection ||
-    metadata?.tracking_mode === "manual" ||
-    (projection.frequency ?? "monthly") !== "monthly" ||
-    (projection.interestMethod ?? "nominal_periodic") !== "nominal_periodic" ||
-    events?.length
-  ) {
-    return recorded;
-  }
+  const projection = projectionOf(metadata);
+  if (!projection) return valueOn(known, day)?.value ?? 0;
+  return walk(projection, loanStart(metadata, known), known, day);
+}
 
-  const origin = metadata?.origination_date as Day | undefined;
-  const original = Number(metadata?.original_amount ?? Number.NaN);
-  const start: KnownValue | undefined =
-    origin && Number.isFinite(original) && !(known[0]?.day <= origin)
-      ? { day: origin, value: original }
-      : known[0];
+/**
+ * The interest in the payments after `from` until `to`. Unknown when Wealthfolio
+ * does not work the loan out: then only its balances are known.
+ */
+export function loanInterest(
+  metadata: Record<string, unknown> | null | undefined,
+  known: KnownValue[],
+  from: Day,
+  to: Day,
+): number | undefined {
+  const projection = projectionOf(metadata);
+  if (!projection) return undefined;
+  let paid = 0;
+  walk(projection, loanStart(metadata, known), known, to, (day, interest) => {
+    if (day > from) paid += interest;
+  });
+  return cents(paid);
+}
+
+/** Goes from payment to payment until `day`, and gives what is owed then. */
+function walk(
+  projection: Projection,
+  start: KnownValue | undefined,
+  known: KnownValue[],
+  day: Day,
+  onPayment?: (day: Day, interest: number) => void,
+): number {
   if (!start || start.day > day) return 0;
 
   const rate = projection.annualRate / 100 / 12;
@@ -70,7 +111,9 @@ export function loanBalance(
     previous = next;
     if (next === payment) {
       const due = balance + cents(interest);
-      balance = cents(due - Math.min(projection.paymentAmount, due));
+      const paid = Math.min(projection.paymentAmount, due);
+      if (paid > 0) onPayment?.(payment, Math.min(cents(interest), paid));
+      balance = cents(due - paid);
       interest = 0;
       index += 1;
     }

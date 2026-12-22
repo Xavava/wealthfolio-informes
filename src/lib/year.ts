@@ -18,6 +18,7 @@ import {
   readExpenses,
   readPeriod,
   readReport,
+  readSourcesOf,
   total,
   type Expense,
   type Period,
@@ -88,6 +89,8 @@ export interface YearTotals {
   whole: boolean;
   /** By the name of the top category, without the extraordinary ones. */
   categories: Map<string, number>;
+  /** Where the income came from, by the name of its source, without the extraordinary ones. */
+  sources: Map<string, number>;
 }
 
 /** Adds up amounts by name and month. */
@@ -284,20 +287,31 @@ export async function readYears(
   firstYear: number,
   now: Day,
 ): Promise<YearTotals[]> {
-  const pathOf = pathsOf(await host.spending.getCategories());
+  const all = await host.spending.getCategories();
+  const pathOf = pathsOf(all);
+  const names = new Map(all.map(({ categoryId, name }) => [categoryId, name]));
+  const nameOf = (categoryId: string | undefined) => names.get(categoryId ?? "") ?? NO_CATEGORY;
   const years = Array.from({ length: yearOf(now) - firstYear + 1 }, (_, index) => firstYear + index);
-  const periods = await mapLimited(
-    years,
-    (year) =>
-      readPeriod(host, settings, accountIds, { from: yearStart(year), to: lastDayOf(year, now) }),
-    3,
-  );
+  const [periods, sourceOf] = await Promise.all([
+    mapLimited(
+      years,
+      (year) =>
+        readPeriod(host, settings, accountIds, { from: yearStart(year), to: lastDayOf(year, now) }),
+      3,
+    ),
+    readSourcesOf(host, accountIds, settings.extraordinary),
+  ]);
   return periods.map((period, index) => {
     const categories = new Map<string, number>();
     for (const { categoryId, amount } of period.byCategory) {
       const [name] = splitCategory(pathOf(categoryId));
       categories.set(name, (categories.get(name) ?? 0) + amount);
     }
+    const sources = new Map<string, number>();
+    const add = (name: string, amount: number) =>
+      sources.set(name, (sources.get(name) ?? 0) + amount);
+    for (const { categoryId, amount } of period.sources) add(nameOf(categoryId), amount);
+    for (const { id, amount } of period.extraordinaryIncome) add(nameOf(sourceOf.get(id)), -amount);
     return {
       year: years[index],
       income: period.income,
@@ -306,6 +320,7 @@ export async function readYears(
       extraordinaryExpenses: total(period.extraordinaryExpenses),
       whole: isWhole(period),
       categories,
+      sources,
     };
   });
 }
